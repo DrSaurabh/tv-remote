@@ -44,6 +44,9 @@ object Type {
         else regular ?: context.resources.getFont(R.font.atkinson_regular).also { regular = it }
 }
 
+/** Told when what stands under the finger has changed. */
+interface Turning { fun turned() }
+
 /**
  * A sheet of 800 by 1280 units, scaled as a whole to the largest size that fits, and centred.
  * One unit is one pixel inside, so the device's font size and display size change nothing.
@@ -59,7 +62,8 @@ open class Sheet(context: Context) : ViewGroup(context) {
         return view
     }
     fun <T : View> put(view: T, x: Int, y: Int, w: Int, h: Int): T = put(view, x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble())
-    fun clear() = inner.removeAllViews()
+    /** Takes everything away, for the next page of the same screen. */
+    fun clear() { inner.removeAllViews(); (context as? Turning)?.turned() }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))

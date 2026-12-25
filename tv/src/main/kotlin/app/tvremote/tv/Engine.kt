@@ -60,7 +60,7 @@ class Engine(
     private var unauthorized = 0
     private var waitForPress = false            // after an unanswered question: no attempt by itself
     private var lastAnswerAt: Long? = null
-    private var firstAnswerAt = 0L              // the first answer after silence
+    private var wokeAt = Long.MIN_VALUE / 2     // when it was last seen to come out of silence or standby
     private var heardSinceFront = false
     private var asking = false                  // the TV is probably showing its question
 
@@ -276,7 +276,8 @@ class Engine(
     private fun checkPairing(candidate: Pairing, tv: TvDetails, done: (FindResult) -> Unit) = tryOpening(tv.ip, candidate, VERDICT_WAIT) { event ->
         val result = when (event) {
             is LinkEvent.Allowed -> { keep(candidate.copy(token = event.token ?: candidate.token)); FindResult.StillPaired }
-            LinkEvent.Refused, LinkEvent.OtherCertificate, LinkEvent.NobodyChose, null -> FindResult.Changed(tv)
+            null -> if (tv.on) FindResult.Changed(tv) else FindResult.Tvs(emptyList())      // silent in standby is not changed
+            LinkEvent.Refused, LinkEvent.OtherCertificate, LinkEvent.NobodyChose -> FindResult.Changed(tv)
             is LinkEvent.Lost -> FindResult.Tvs(emptyList())
         }
         done(result)
@@ -327,6 +328,7 @@ class Engine(
         redactor.addSecret(new.token)
         redactor.addIdentifier(new.duid)
         redactor.addMac(new.mac)
+        if (new.duid != pairing?.duid) { expectOff = false; justOnUntil = 0; showPlay = false; muted = false }
         pairing = new
         store.pairing = new
         refusal = null
@@ -378,7 +380,7 @@ class Engine(
     /** The TV took the connection but says nothing: a slow start, or its question is on the screen. */
     private fun noVerdict(mine: Int) {
         val now = loop.now()
-        val starting = now - firstAnswerAt < SLOW_START || change != null
+        val starting = now - wokeAt < SLOW_START || change != null
         journal.note("connection", "no-verdict" to if (starting) "trying again" else "the TV may be asking")
         if (starting) { hangUp("slow start"); pauseThenTry() } else if (mine == visit) { asking = true; refresh() }
     }
@@ -402,7 +404,9 @@ class Engine(
             }
             LinkEvent.Refused -> {
                 hangUp("refused")
-                if (++unauthorized >= 2) refuse(Refusal.TOKEN) else loop.after(2000) { tryNow() }
+                // A TV that has just woken may refuse at first. It is believed when it goes on refusing.
+                val starting = now - wokeAt < SLOW_START
+                if (++unauthorized >= 2 && !starting) refuse(Refusal.TOKEN) else loop.after(if (starting) 5000 else 2000) { tryNow() }
             }
             LinkEvent.OtherCertificate -> { hangUp("another certificate"); refuse(Refusal.CERTIFICATE) }
             LinkEvent.NobodyChose -> {
@@ -500,7 +504,7 @@ class Engine(
     /** The known TV answered. */
     private fun heard(tv: TvDetails) {
         val now = loop.now()
-        if (silentSince != null || lastAnswerAt == null || !heardSinceFront) firstAnswerAt = now
+        if (silentSince != null || !tv.on || expectOff || change != null) wokeAt = now
         if (misses > 0) { searches = 0; failures = 0 }              // it was gone and is back: a fresh start
         lastAnswerAt = now
         heardSinceFront = true
@@ -529,6 +533,7 @@ class Engine(
         if (off == Off.NO) journal.note("power", "tv" to "seems off")
         if (off != Off.DID_NOT_TURN_ON) off = how               // "Is it plugged in?" stays until the TV answers
         expectOff = true
+        showPlay = false
         passing = null                          // "The TV is on" must not stand over a TV that is off
         dropWaiting("the TV is off")
         refresh()
@@ -611,10 +616,14 @@ class Engine(
         if (key == Key.PAUSE) showPlay = true
         if (key == Key.PLAY) showPlay = false
         if (now - (lastAnswerAt ?: 0) > 2000) { pressNeedsAnswer = true; check(visit) }
+        if (key == Key.VOLUME_UP || key == Key.VOLUME_DOWN) {
+            val round = muteRound                               // a press on Mute meanwhile has readings of its own
+            loop.after(VOLUME_MUTE_READ) { readMute(round, null) }
+        }
         if (key == Key.MUTE) {
             val mine = ++muteRound
             mutePressUntil = now + MUTE_READS.last() + 1000
-             for (wait in MUTE_READS) loop.after(wait) { readMute(mine, muted) }
+            for (wait in MUTE_READS) loop.after(wait) { readMute(mine, muted) }
         }
     }
 
@@ -740,6 +749,7 @@ class Engine(
             refresh()
         } else {
             tvIsOff(Off.DID_NOT_TURN_ON)
+            searches = 0                        // those of the turn-on do not slow down the looking that follows
             finish(c, "it did not turn on")
         }
     }
@@ -951,6 +961,7 @@ class Engine(
         val PAUSES = longArrayOf(500, 500, 1000, 2000, 4000, 8000, 10_000)
         val SEARCH_GAPS = longArrayOf(60_000, 120_000, 300_000, 600_000)
         val ON_SEARCHES = longArrayOf(10_000, 25_000)
+        const val VOLUME_MUTE_READ = 700L
         val MUTE_READS = longArrayOf(400, 1000, 1800)
     }
 }

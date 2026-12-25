@@ -84,7 +84,18 @@ class Bench(private val controller: ActivityController<MainActivity> = Robolectr
         if (holdMs > 0) shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(holdMs))
         send(MotionEvent.ACTION_UP); idle()
     }
-    fun press(name: String) = touch(knob(name))
+    /** After a pause, so that it is never the second tap of a double tap. */
+    fun press(name: String) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); touch(knob(name)) }
+    /** Two taps at one place, 150 ms apart. */
+    fun doubleTap(name: String) {
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); val at = middle(knob(name))
+        repeat(2) {
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) activity.dispatchTouchEvent(MotionEvent.obtain(down, down, action, at.first, at.second, 0))
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150)); Thread.sleep(150)
+        }
+        idle()
+    }
 
     fun middle(view: View): Pair<Float, Float> {
         val points = floatArrayOf(view.width / 2f, view.height / 2f)

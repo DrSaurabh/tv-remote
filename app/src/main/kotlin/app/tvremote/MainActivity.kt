@@ -5,15 +5,18 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import app.tvremote.tv.View as Shown
+import kotlin.math.abs
 
 /** The one window. It shows one screen at a time, and the pop-up over the remote. */
-class MainActivity : Activity() {
+class MainActivity : Activity(), Turning {
     private val app get() = application as RemoteApp
     private lateinit var root: FrameLayout
     private var screen: View? = null
@@ -66,11 +69,30 @@ class MainActivity : Activity() {
         main.postDelayed(letSleep, SCREEN_ON)
     }
 
+    // ------------------------------------------------------------ a double tap
+
+    private var turnedAt = Long.MIN_VALUE / 2
+    private var lastTap = 0f to 0f
+    private var swallowing = false
+
+    override fun turned() { turnedAt = SystemClock.uptimeMillis() }
+
+    /** The second tap of a double tap must not press what has just appeared in the same place. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val near = SAME_PLACE * resources.displayMetrics.density
+            swallowing = event.eventTime - turnedAt < DOUBLE_TAP && abs(event.x - lastTap.first) < near && abs(event.y - lastTap.second) < near
+            lastTap = event.x to event.y
+        }
+        return swallowing || super.dispatchTouchEvent(event)
+    }
+
     // ------------------------------------------------------------ screens
 
     private fun go(next: View) {
         app.journal.note("screen", "shown" to next.javaClass.simpleName)
         closePopup()
+        turned()
         root.removeAllViews()
         screen = next
         root.addView(next, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -87,13 +109,14 @@ class MainActivity : Activity() {
     }
 
     private fun remote() = go(MainScreen(this, app.engine, ::moreApps, ::setup, ::close))
-    private fun firstStart() = go(FindScreen(this, app.engine, true, ::sendLog, ::remote))
-    private fun setup() = go(SetupScreen(this, { go(FindScreen(this, app.engine, false, ::sendLog, ::setup)) },
+    private fun firstStart() = go(FindScreen(this, app.engine, app.journal, true, ::sendLog, ::remote))
+    private fun setup() = go(SetupScreen(this, { go(FindScreen(this, app.engine, app.journal, false, ::sendLog, ::setup)) },
         { go(TestScreen(this, app.engine, app.journal, ::sendLog, ::setup)) }, ::sendLog, { go(LogScreen(this, app, ::setup)) }, ::remote))
 
     private fun moreApps() {
         if (popup != null) return
         app.journal.note("screen", "shown" to "MoreApps")
+        turned()
         popup = MoreApps(this, app.engine, ::closePopup)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.addView(popup, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -103,6 +126,7 @@ class MainActivity : Activity() {
         val open = popup ?: return
         popup = null
         app.journal.note("screen", "closed" to "MoreApps")
+        turned()
         root.removeView(open)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
@@ -143,6 +167,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val SCREEN_ON = 10 * 60 * 1000L
+        const val DOUBLE_TAP = 600L
+        const val SAME_PLACE = 48
         const val FORGET_SETUP = 10 * 60 * 1000L
     }
 }

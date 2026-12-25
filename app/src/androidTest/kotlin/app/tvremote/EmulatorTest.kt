@@ -88,7 +88,7 @@ class EmulatorTest {
         SystemClock.sleep(holdMs); send(MotionEvent.ACTION_UP)
         device.waitForIdleSync()
     }
-    private fun press(name: String) { touch { it is Knob && it.contentDescription == name && it.isEnabled }; SystemClock.sleep(350) }
+    private fun press(name: String) { touch { it is Knob && it.contentDescription == name && it.isEnabled }; SystemClock.sleep(700) }
 
     private fun back() { device.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); device.waitForIdleSync() }
     private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(device.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
@@ -126,6 +126,13 @@ class EmulatorTest {
         back(); SystemClock.sleep(500); assertFalse("Back never leaves the remote", activity.isFinishing); shows("Netflix")
         touch(5400) { it is MessageLine }; shows("Test every button"); waitFor("the state") { texts().any { "Connected. Last answer" in it } }; picture("7-setup")
         press("Test every button"); shows("1 of 22"); press("Start again"); press("It worked"); shows("2 of 22"); picture("8-test"); press("Stop the test"); shows("1 worked"); press("Back to Setup")
+        press("Find the TV again"); shows("The TV is connected."); picture("8a-found"); press("Done")
+        press("Send the log"); waitFor("Android's share menu") { !onScreen { activity.hasWindowFocus() } }; SystemClock.sleep(1500); picture("8b-share")
+        val sent = app.contentResolver.openInputStream(android.net.Uri.parse("content://${app.packageName}.log/" + File(app.cacheDir, "sent-log").list()!!.single()))!!.use { it.readBytes() }
+        assertTrue("the file can be read through the provider", sent.size > 1000)
+        device.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        waitFor("the app in front again") { onScreen { activity.hasWindowFocus() } }
+
         press("Look at the log"); SystemClock.sleep(1000); picture("9-log"); press("Back to Setup")
 
         val log = LogProvider.build(app).readText()

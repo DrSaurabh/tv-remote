@@ -191,6 +191,34 @@ class WholeAppTest : WithTv() {
         }
     }
 
+    @Test fun `a double tap does not press what has just appeared`() {
+        val b = paired()
+        b.doubleTap("More apps"); assertTrue(b.shows("Prime Video")); Thread.sleep(300); assertEquals(0, tv.launched.size)
+        b.doubleTap("Prime Video"); b.waitFor("Prime Video") { tv.launched.size == 1 }; assertFalse("the pop-up stays closed", b.shows("ZEE5"))
+        b.press("More apps"); b.doubleTap("ZEE5"); b.waitFor("ZEE5") { tv.launched.size == 2 }; Thread.sleep(300); assertEquals(0, tv.keys.size)
+        b.touch(b.all().first { it is MessageLine }, 5000); b.doubleTap("Back to the remote"); assertTrue(b.shows("Netflix")); assertFalse(b.activity.isFinishing)
+        b.doubleTap("Up"); b.waitFor("an ordinary double tap still counts twice") { tv.keys.count { it == "KEY_UP" } == 2 }
+    }
+
+    @Test fun `first start with the wrong TV chosen finds the way back, and the log tells of it`() {
+        secondTv().use { other ->
+            other.verdict = FakeTv.Verdict.REFUSE
+            bench = Bench().start(); val b = bench; b.waitFor("first start") { b.shows("Then press Find the TV") }
+            b.press("Find the TV"); b.waitFor("the question", 20_000) { b.shows("Which TV is it?") }
+            b.press("The other TV"); b.waitFor("no") { b.shows("The TV said no") }
+            b.press("Look for the TV again"); b.waitFor("the question again", 20_000) { b.shows("Which TV is it?") }
+            b.press(tv.name); b.waitFor("the remote") { b.shows("Netflix") }
+            val log = b.app.journal.newest(200).joinToString("\n")
+            for (page in listOf("start", "looking", "which", "choose Allow", "refused")) assertTrue(page, "page=$page" in log)
+            assertFalse(tv.name in log); assertFalse(other.name in log)
+        }
+    }
+
+    @Test fun `after ten minutes away an app without a TV still shows its first page`() {
+        bench = Bench().start(); val b = bench; b.waitFor("first start") { b.shows("Then press Find the TV") }
+        b.leave(); TestApp.later += 11 * 60_000; b.back(); assertTrue(b.shows("Then press Find the TV"))
+    }
+
     @Test fun `after ten minutes away the remote is back, not Setup`() {
         val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button")
         b.leave(); TestApp.later += 9 * 60_000; b.back(); assertTrue(b.shows("1 of 22"))
