@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+# Google's copy of Maven Central: the original turns GitHub's shared runners away when they ask too often.
+env:
+  ORG_GRADLE_PROJECT_centralMirror: https://maven-central.storage-download.googleapis.com/maven2/
+
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true

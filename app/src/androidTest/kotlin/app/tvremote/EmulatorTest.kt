@@ -67,12 +67,6 @@ class EmulatorTest {
     }
     private fun shows(text: String) = waitFor("the words $text") { texts().any { text in it } }
 
-    /** In a wide window Android puts an upright app in the middle, and tells it nothing about the space beside it. */
-    private fun beside(): Int {
-        val (wide, high) = Regex("(\\d+)x(\\d+)").findAll(screenSize).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
-        val own = activity.window.decorView
-        return if (wide > high && IntArray(2).also(own::getLocationOnScreen)[0] == 0) (wide - own.width) / 2 else 0
-    }
     private val screenSize by lazy { String(shell("wm size")) }
 
     private fun touch(holdMs: Long = 60, which: (View) -> Boolean) {
@@ -82,7 +76,7 @@ class EmulatorTest {
             val view = all(root).last(which)
             val at = IntArray(2).also(view::getLocationOnScreen)
             val scale = (view.parent as View).scaleX
-            at[0] + beside() + view.width * scale / 2 to at[1] + view.height * scale / 2
+            at[0] + view.width * scale / 2 to at[1] + view.height * scale / 2
         }
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) = device.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, place.first, place.second, 0))
