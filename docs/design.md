@@ -38,6 +38,17 @@ One button turns the TV on and off, and the network cannot always tell which it 
 
 A passing message stands for 5 seconds. A problem stands until its cause is gone. Two lines at most, always at the same size; a test measures each in the font.
 
+## A TV that refuses, or asks again
+
+- Two refusals mean "Setup is needed". For 30 seconds after a TV has woken it is asked every 5 seconds instead, as it may still be starting. A press on power keeps that pace, and does not count as waking.
+- A TV that takes the connection and says nothing for 8 seconds is probably showing its question: "Now choose Allow on the TV". While it is waking, the connection is made again instead.
+
+## Taps
+
+- Quick taps at one place are meant for what stood there at the first. Once the page has changed, the rest of them do nothing.
+- After ten minutes away from an open Setup, the remote is in front again.
+- Another TV replaces the known one only after a second question.
+
 ## The log
 
 Answers of the TV are logged by named fields, never as text, so names of devices and people do not get in. Besides, `Redactor` cleans every line: tokens by value and by shape; MACs and the `duid` down to their last 4 characters.

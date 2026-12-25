@@ -60,7 +60,7 @@ class Engine(
     private var unauthorized = 0
     private var waitForPress = false            // after an unanswered question: no attempt by itself
     private var lastAnswerAt: Long? = null
-    private var refusedAt = Long.MIN_VALUE / 2
+    private var quietUntil = 0L                 // a TV that refused is not asked again before this
     private var wokeAt = Long.MIN_VALUE / 2     // when it was last seen to come out of silence or standby
     private var heardSinceFront = false
     private var asking = false                  // the TV is probably showing its question
@@ -381,7 +381,7 @@ class Engine(
     /** The TV took the connection but says nothing: a slow start, or its question is on the screen. */
     private fun noVerdict(mine: Int) {
         val now = loop.now()
-        val starting = now - wokeAt < SLOW_START || change != null
+        val starting = now - wokeAt < SLOW_START
         journal.note("connection", "no-verdict" to if (starting) "trying again" else "the TV may be asking")
         if (starting) { hangUp("slow start"); pauseThenTry() } else if (mine == visit) { asking = true; refresh() }
     }
@@ -406,17 +406,18 @@ class Engine(
             LinkEvent.Refused -> {
                 hangUp("refused")
                 // A TV that has just woken may refuse at first. It is believed when it goes on refusing.
-                val starting = now - wokeAt < SLOW_START && change?.way != Way.OFF
-                refusedAt = now
+                val starting = now - wokeAt < SLOW_START
+                val pace = if (starting) REFUSED_PACE else 2000
+                quietUntil = now + pace
                 if (++unauthorized >= 2 && !starting) refuse(Refusal.TOKEN) else {
-                    retry?.cancel()
-                    retry = loop.after(if (starting) REFUSED_PACE else 2000) { tryNow() }
+                    retry = loop.after(pace) { tryNow() }
                 }
             }
             LinkEvent.OtherCertificate -> { hangUp("another certificate"); refuse(Refusal.CERTIFICATE) }
             LinkEvent.NobodyChose -> {
                 hangUp("nobody chose on the TV")
                 waitForPress = true
+                retry = loop.after(STANDBY_PACE) { tryNow() }           // only looks
                 dropWaiting("nobody chose on the TV")
                 say(Message.NO_ANSWER)
             }
@@ -638,8 +639,8 @@ class Engine(
         if (line != Line.UP || mine != muteRound) return
         link.muted(known.ip) { now ->
             if (now == null || mine != muteRound || line != Line.UP) return@muted
-            if (before != null && now != before) {
-                muteRound++                                 // the later readings of this press are not needed
+            // Once the press has shown its effect, its later readings only keep the button right.
+            if ((before != null && now != before && mutePressUntil > 0) || (!now && passing == Message.SOUND_OFF)) {
                 mutePressUntil = 0
                 say(if (now) Message.SOUND_OFF else Message.SOUND_ON)
             }
@@ -763,7 +764,7 @@ class Engine(
 
     private fun offStep(c: Change, now: Long) {
         if (!c.keySent && now - c.startedAt > OFF_KEY_LIMIT) { c.limit = now; return outOfTime(c) }
-        if (!c.keySent && line == Line.DOWN) tryNow()
+        if (!c.keySent && line == Line.DOWN && now >= quietUntil) tryNow()
         if (wifi == null || c.reading || (!c.keySent && (line != Line.UP || now - upAt < SETTLE))) return
         read(c) { tv ->
             when {
@@ -815,7 +816,7 @@ class Engine(
         val since = c.standbySince ?: asked.also { c.standbySince = asked }
         if (c.keySent || refusal != null || now - since < STANDBY_LASTS) return
         when {
-            line == Line.DOWN -> if (now - refusedAt >= REFUSED_PACE) { journal.note("power", "standby" to "lasts, opening the connection"); c.opened = true; openLine() }
+            line == Line.DOWN -> if (now >= quietUntil) { journal.note("power", "standby" to "lasts, opening the connection"); c.opened = true; openLine() }
             line == Line.UP && now - upAt >= SETTLE && now - asked <= FRESH -> sendPower(c)
         }
     }

@@ -388,8 +388,39 @@ class EngineTest {
         val h = home().open(); h.tv.verdict = LinkEvent.Refused; h.tv.lines.toList().forEach { it.lose() }; h.run(300); val before = h.link.opened
         h.power().run(6000); assertEquals(Message.SETUP_NEEDED, h.line); assertTrue(h.link.opened - before <= 4)
         val woken = home { state = State.SILENT }.open(12_000); woken.tv.verdict = LinkEvent.Refused; woken.tv.turnOnByHand(); woken.run(20_000)
-        val then = woken.link.opened; woken.power().run(6000)
-        assertEquals(Message.SETUP_NEEDED, woken.line); assertTrue("${woken.link.opened - then} connections", woken.link.opened - then <= 4)
+        val then = woken.link.opened; woken.power().run(15_000)
+        assertNotEquals("it may still be starting", Message.SETUP_NEEDED, woken.line); assertTrue("${woken.link.opened - then} connections", woken.link.opened - then <= 4)
+        woken.run(20_000); assertEquals(Message.SETUP_NEEDED, woken.line)
+    }
+
+    @Test fun `power pressed at a TV that still refuses because it is starting turns it off once it accepts`() {
+        for (wait in listOf(1000L, 3000L, 6000L)) {
+            val h = home { state = State.SILENT }.open(12_000); h.tv.verdict = LinkEvent.Refused; h.power().run(20_000); assertEquals(SimTv.State.ON, h.tv.state)
+            h.engine.pressPower(Engine.Want.OFF); h.run(wait); h.tv.verdict = LinkEvent.Allowed("sim", SimTv.PRINT); h.run(12_000)
+            assertEquals("$wait", listOf("KEY_POWER"), h.tv.keys)
+        }
+    }
+
+    @Test fun `presses at a waking TV that refuses do not add up to many connections`() {
+        val h = home { state = State.SILENT }.open(12_000); h.tv.verdict = LinkEvent.Refused; h.tv.turnOnByHand(); h.run(7000); val before = h.link.opened
+        repeat(6) { h.engine.press(Key.UP); h.run(1000) }; h.run(10_000); assertTrue("${h.link.opened - before} connections", h.link.opened - before <= 10)
+    }
+
+    @Test fun `a TV that wakes into a long standby and refuses is not given up`() {
+        val h = home { state = State.SILENT; standbyWhileWaking = 60_000; verdict = LinkEvent.Refused }.open(45_000)
+        h.power().run(35_000); assertNull(h.view.refusal)
+    }
+
+    @Test fun `after a question that nobody answered the TV is still looked at`() {
+        val h = home { verdict = LinkEvent.NobodyChose }.open(10_000); val before = h.link.opened
+        h.tv.turnOffByHand(); h.run(20_000); assertEquals(Message.TV_IS_OFF, h.line); assertEquals("no new question", before, h.link.opened)
+    }
+
+    @Test fun `a volume press soon after Mute that ends the silence is seen`() {
+        for (gap in 50L..1000L step 50) {
+            val h = home().open(); h.engine.press(Key.MUTE); h.run(gap); h.engine.press(Key.VOLUME_UP); h.loop.after(200) { h.tv.muted = false }; h.run(1700)
+            assertFalse("$gap ms", h.view.muted); assertNotEquals("$gap ms", Message.SOUND_OFF, h.line)
+        }
     }
 
     @Test fun `a press on power at a TV that refuses this device ends in Setup is needed`() {
