@@ -153,15 +153,16 @@ class WholeAppTest : WithTv() {
         b.press("Back to Setup"); assertTrue(b.shows("Send the log"))
     }
 
-    @Test fun `in the test, TV on never turns the TV off, and TV off counts once`() {
+    @Test fun `in the test, TV on never turns the TV off, nor TV off on`() {
         val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button")
         repeat(21) { b.press("Skip") }
         b.press("TV on"); b.waitFor("an answer") { b.shows("The TV is on") }
         assertFalse("KEY_POWER" in tv.keys); assertEquals(FakeTv.Power.ON, tv.power)
         b.press("Stop the test"); b.press("Back to Setup"); b.press("Test every button"); repeat(20) { b.press("Skip") }
         Thread.sleep(350); b.press("TV off"); b.waitFor("off") { b.shows("TV is off") }
-        assertTrue(b.knob("TV off").resting); Thread.sleep(350); b.press("TV off"); Thread.sleep(700); b.idle()
-        assertEquals(1, tv.keys.count { it == "KEY_POWER" }); assertEquals(false, b.app.shown?.powerResting)
+        Thread.sleep(350); b.waitFor("the end") { !b.knob("TV off").resting }
+        b.press("TV off"); Thread.sleep(700); b.waitFor("an answer") { b.app.shown?.powerResting == false && b.shows("TV is off") }
+        assertEquals(1, tv.keys.count { it == "KEY_POWER" }); assertFalse(tv.power == FakeTv.Power.ON)
         b.press("It worked"); b.press("TV on"); b.waitFor("on") { b.shows("The TV is on") }
         b.press("It worked"); assertTrue(b.shows("Every button has been tried. 2 worked"))
     }
@@ -180,14 +181,16 @@ class WholeAppTest : WithTv() {
         b.waitFor("the change is written down") { FileStore(b.app, b.app.journal).change != null }
         assertEquals(tv.token, FileStore(b.app, b.app.journal).pairing?.token)
         b.waitFor("on") { b.line == "The TV is on" }
-        val before = tv.deviceNames.size; b.app.startNow(); b.app.cameToFront(b.activity)       // as after a new start of the app
+        b.leave(); b.waitFor("no connection") { b.app.shown?.connected == false }
+        val before = tv.deviceNames.size; b.app.startNow(); b.back()                             // a new engine, as after a new start of the app
         b.waitFor("the same TV without asking") { tv.deviceNames.size > before && b.app.shown?.connected == true && b.shows("Netflix") }
     }
 
     @Test fun `leaving "Find the TV" half-way gives the remote back`() {
         val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000)
-        tv.delayMs = 1500; b.press("Find the TV again"); b.waitFor("no connection") { b.app.shown?.connected == false }
-        b.press("Back to Setup"); tv.delayMs = 0; b.press("Back to the remote"); b.waitFor("a connection") { b.app.shown?.connected == true }
+        tv.verdict = FakeTv.Verdict.SAY_NOTHING; b.press("Find the TV again"); b.waitFor("no connection") { b.app.shown?.connected == false }
+        b.waitFor("the question") { b.app.journal.newest(20).any { "connection" in it } }; Thread.sleep(1500); b.idle()
+        tv.verdict = FakeTv.Verdict.ALLOW; b.press("Back to Setup"); b.press("Back to the remote"); b.waitFor("a connection", 5000) { b.app.shown?.connected == true }
     }
 
     @Test fun `a press vibrates, a long hold says what it is for`() {

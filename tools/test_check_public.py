@@ -9,10 +9,10 @@ import check_public as check
 HEX = "0123456789abcdef"
 BAD = {
     "a private network address": [".".join(["192", "168", "1", "20"]), ".".join(["10", "0", "2", "2"]), ".".join(["172", "20", "1", "1"])],
-    "a MAC address": [":".join(["a4", "b1", "c2", "d3", "e4", "f5"]), "-".join(["A4", "B1", "C2", "D3", "E4", "F5"]), "a4b1" + "c2d3e4f5", "fe80::a6b1:c2" + "ff:fed3:e4f5"],
+    "a MAC address": [":".join(["a4", "b1", "c2", "d3", "e4", "f5"]), "-".join(["A4", "B1", "C2", "D3", "E4", "F5"]), "a4b1" + "c2d3e4f5", "mac_a4b1" + "c2d3e4f5", "fe80:0:0:0:a6b1:c2" + "ff:fed3:e4f5", "fe80::a6b1:c2" + "ff:fed3:e4f5"],
     "a device identifier": ["-".join([HEX[:8], HEX[4:8], HEX[2:6], HEX[8:12], HEX[1:13]])],
     "a private key": ["-----BEGIN " + "PRIVATE KEY-----"],
-    "a token": ["token=" + "12345678", '"token": ' + '"87654321"', "tvToken = " + '"12345678"', "DEVICE_TOKEN=" + "12345678", "token " + "12345678"],
+    "a token": ["token=" + "12345678", '"token": ' + '"87654321"', "tvToken = " + '"12345678"', "DEVICE_TOKEN=" + "12345678", "token " + "12345678", '\\"token\\":\\"' + "12345678", '"token" to "' + "12345678", 'token: String = "' + "12345678", "token%3D" + "12345678"],
     "a GitHub or cloud key": ["ghp" + "_" + "Ab1" * 10],
     "an e-mail address": ["someone" + "@" + "example.org"],
     "a phone number": ["+91" + " 98765" + " 43210"],

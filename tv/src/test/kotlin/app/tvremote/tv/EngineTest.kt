@@ -173,14 +173,36 @@ class EngineTest {
     }
 
     @Test fun `a press that may only turn it on never turns it off, and leaves no wrong memory`() {
-        val h = home().open(); h.engine.pressPower(onOnly = true); h.run(3000)
+        val h = home().open(); h.engine.pressPower(Engine.Want.ON); h.run(3000)
         assertEquals(0, h.powerKeys); assertEquals(Message.TV_IS_ON, h.line); assertEquals(State.ON, h.tv.state)
         h.run(12_000).power().run(3000); assertEquals("the ordinary press still works", 1, h.powerKeys)
-        val off = home { state = State.STANDBY }.open(); off.engine.pressPower(onOnly = true); off.run(30_000)
+        val off = home { state = State.STANDBY }.open(); off.engine.pressPower(Engine.Want.ON); off.run(30_000)
         assertEquals(State.ON, off.tv.state)
-        val lost = home().open(); lost.link.wifiUp = false; lost.engine.wifiIs(null); lost.engine.pressPower(onOnly = true); lost.run(70_000)
-        assertFalse(lost.view.powerResting); lost.link.wifiUp = true; lost.engine.wifiIs(lost.wifi); lost.run(5000)
+        var deaf = true
+        val lost = home().open(); lost.link.losesAnswers = { deaf }; lost.engine.pressPower(Engine.Want.ON); lost.run(8000); assertEquals(Message.TURNING_ON, lost.line)
+        lost.engine.wifiIs(null); lost.run(6000); assertFalse(lost.view.powerResting)
+        deaf = false; lost.engine.wifiIs(lost.wifi); lost.run(2000)
         lost.power().run(3000); assertEquals("nobody ever saw it off", 1, lost.powerKeys)
+    }
+
+    @Test fun `a press that may only turn it off never turns it on`() {
+        for (was in listOf(State.STANDBY, State.SILENT)) for (wait in listOf(300L, 12_000L)) {
+            val h = home { state = was }.open(wait); h.engine.pressPower(Engine.Want.OFF); h.run(70_000)
+            assertEquals(was, h.tv.state); assertEquals(0, h.powerKeys); assertFalse(h.view.powerResting); assertEquals(Message.TV_IS_OFF, h.line)
+        }
+        val on = home { state = State.SILENT }.open(12_000).power().run(20_000); assertEquals(State.ON, on.tv.state)
+        on.engine.pressPower(Engine.Want.OFF); on.run(5000); assertEquals("also just after it came on", 1, on.powerKeys)
+        on.engine.pressPower(Engine.Want.OFF); on.run(30_000); assertEquals(1, on.powerKeys); assertFalse(on.tv.state == State.ON)
+    }
+
+    @Test fun `a page of Setup that closes late does not end what a newer one began`() {
+        val h = home { verdictDelay = 5000 }.open(); var said: PairingResult? = null
+        val old = Any(); val new = Any(); var tv: TvDetails? = null
+        h.link.details(h.store.pairing!!.ip) { tv = it }; h.run(500)
+        h.engine.pair(tv!!, old) { }; h.run(1000); h.engine.pair(tv!!, new) { said = it }; h.run(100)
+        h.engine.leaveSetup(old); h.run(10_000); assertEquals(PairingResult.DONE, said)
+        said = null; h.engine.pair(tv!!, new) { said = it }; h.run(1000); h.engine.leaveSetup(new); h.run(3000)
+        assertNull(said)
     }
 
     @Test fun `turning off is refused for ten seconds at most`() {

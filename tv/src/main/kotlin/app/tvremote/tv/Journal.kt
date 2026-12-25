@@ -94,6 +94,7 @@ class FileJournal(
                 }
             }
         }
+        if (rest.isNotEmpty()) entries.addLast(rest.trimStart())        // such as "lines were dropped here"
         return entries.toList()
     }
 

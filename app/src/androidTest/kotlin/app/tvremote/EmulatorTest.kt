@@ -39,7 +39,7 @@ class EmulatorApp : RemoteApp() {
     override fun begin() = Unit
     override fun wifiIs(through: Network?, now: Wifi?) {
         realWifi = now; if (firstWifi == null) firstWifi = now
-        super.wifiIs(null, Wifi("127.0.0.1", 24))
+        super.wifiIs(null, if (now == null && firstWifi != null) null else Wifi("127.0.0.1", 24))
     }
     fun startNow() { super.begin(); super.wifiIs(null, Wifi("127.0.0.1", 24)) }
     companion object { lateinit var tv: FakeTv }
@@ -67,6 +67,14 @@ class EmulatorTest {
     }
     private fun shows(text: String) = waitFor("the words $text") { texts().any { text in it } }
 
+    /** In a wide window Android puts an upright app in the middle, and tells it nothing about the space beside it. */
+    private fun beside(): Int {
+        val (wide, high) = Regex("(\\d+)x(\\d+)").findAll(screenSize).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
+        val own = activity.window.decorView
+        return if (wide > high && IntArray(2).also(own::getLocationOnScreen)[0] == 0) (wide - own.width) / 2 else 0
+    }
+    private val screenSize by lazy { String(shell("wm size")) }
+
     private fun touch(holdMs: Long = 60, which: (View) -> Boolean) {
         waitFor("a view to touch") { onScreen { all(root).any(which) } }
         device.waitForIdleSync()
@@ -74,7 +82,7 @@ class EmulatorTest {
             val view = all(root).last(which)
             val at = IntArray(2).also(view::getLocationOnScreen)
             val scale = (view.parent as View).scaleX
-            at[0] + view.width * scale / 2 to at[1] + view.height * scale / 2
+            at[0] + beside() + view.width * scale / 2 to at[1] + view.height * scale / 2
         }
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) = device.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, place.first, place.second, 0))
@@ -123,14 +131,17 @@ class EmulatorTest {
 
         val log = LogProvider.build(app).readText()
         for (secret in listOf(tv.token, tv.mac, tv.duid.removePrefix("uuid:"), tv.name)) assertFalse("the log holds something private", log.contains(secret, ignoreCase = true))
-        press("Back to the remote"); press("Close this app"); waitFor("the end") { activity.isFinishing }
+        press("Back to the remote")
+        waitFor("the device's own Wi-Fi") { app.realWifi != null }
+        shell("svc wifi disable"); waitFor("the lost Wi-Fi to be noticed", 60_000) { app.realWifi == null && line() == "Turn on the Wi-Fi on this device" }; picture("10-no-wifi")
+        shell("svc wifi enable"); waitFor("the Wi-Fi to be back", 90_000) { app.realWifi != null && app.shown?.connected == true && line() == null }
+
+        press("Close this app"); waitFor("the end") { activity.isFinishing }
         waitFor("the app to leave the recent list") { app.getSystemService(android.app.ActivityManager::class.java).appTasks.none { it.taskInfo.baseIntent.component?.className == MainActivity::class.java.name } }
 
         // The device's own Wi-Fi was seen, and the real rule works with it.
         waitFor("the device's own Wi-Fi") { app.firstWifi != null }
         val wifi = app.firstWifi!!
         assertFalse(HomeRule(wifi).allows(wifi.address)); assertFalse(HomeRule(wifi).allows("127.0.0.2")); assertEquals(2, RemoteApp.wakeTargets(wifi).size)
-        shell("svc wifi disable"); waitFor("the lost Wi-Fi to be noticed", 60_000) { app.realWifi == null }
-        shell("svc wifi enable"); waitFor("the Wi-Fi to be back", 90_000) { app.realWifi != null }
     }
 }

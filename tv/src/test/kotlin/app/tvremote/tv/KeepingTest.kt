@@ -58,6 +58,12 @@ class KeepingTest {
         assertEquals("in order", export.sortedBy { it.substringAfter("n=").toInt() }, export)
     }
 
+    @Test fun `a note without a time at the very beginning is kept`() {
+        val journal = journal(bytes = 100_000); journal.note("one"); journal.flush()
+        val file = journal.files()[0]; file.writeText("(46 lines were dropped here)\n" + file.readText())
+        assertEquals(listOf("(46 lines were dropped here)"), journal.newest(9).drop(1))
+    }
+
     @Test fun `a crash keeps the order of its lines among the newest`() {
         val journal = journal(bytes = 100_000)
         journal.note("before"); journal.trouble("fell over", IllegalStateException("made for the test")); journal.note("after"); journal.flush()

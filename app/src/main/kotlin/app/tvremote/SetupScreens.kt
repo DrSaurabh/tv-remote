@@ -96,7 +96,7 @@ class FindScreen(context: Context, private val engine: Engine, private val first
 
     private fun find() {
         page("Looking for the TV...")
-        engine.find { result -> onMain.post { if (live) found(result) } }
+        engine.find(this) { result -> onMain.post { if (live) found(result) } }
     }
 
     private fun found(result: FindResult) = when (result) {
@@ -115,7 +115,7 @@ class FindScreen(context: Context, private val engine: Engine, private val first
 
     private fun pair(tv: TvDetails) {
         page("Now choose Allow on the TV.")
-        engine.pair(tv) { result -> onMain.post {
+        engine.pair(tv, this) { result -> onMain.post {
             if (live) when (result) {
                 PairingResult.DONE -> if (first) leave() else page("The TV is connected.", "Done" to leave)
                 PairingResult.REFUSED -> page("The TV said no. Try again, and choose Allow on the TV. If the TV does not ask, look for " +
@@ -126,7 +126,7 @@ class FindScreen(context: Context, private val engine: Engine, private val first
         } }
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); live = false; engine.leaveSetup() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); live = false; engine.leaveSetup(this) }
 }
 
 /** Walks through every command, power last. The answers go into the log. */
@@ -154,14 +154,13 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         Step("YouTube", "YouTube opens. Start any video before you go on.") { engine.press(TvApp.YOUTUBE) },
         Step("Pause", "The video stops.") { engine.press(Key.PAUSE) },
         Step("Play", "The video goes on.") { engine.press(Key.PLAY) },
-        Step("TV off", "The TV goes off.", true) { engine.pressPower() },
-        Step("TV on", "The TV comes on. Give it a minute.", true) { engine.pressPower(onOnly = true) },
+        Step("TV off", "The TV goes off.", true) { engine.pressPower(Engine.Want.OFF) },
+        Step("TV on", "The TV comes on. Give it a minute.", true) { engine.pressPower(Engine.Want.ON) },
     )
     private var at = 0
     private val answers = LinkedHashMap<String, String>()
     private var line: Words? = null
     private var button: Knob? = null
-    private var pressed = false
     private var now = Shown()
 
     init { journal.note("test", "state" to "begun", "steps" to steps.size); step() }
@@ -179,10 +178,8 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         val worked = Knob(context, "It worked", Look(Ink.TEAL, Ink.WHITE, 34f, 20f)) { answer("worked") }
         val failed = Knob(context, "It did not", Look(Ink.TEAL, Ink.WHITE, 34f, 20f)) { answer("did not work") }
         worked.isEnabled = false; failed.isEnabled = false          // first press, then judge
-        pressed = false
         button = put(Knob(context, step.name, Look(Ink.GREEN, Ink.WHITE, 48f)) {
             if (rests()) return@Knob
-            pressed = true
             journal.note("test", "step" to at + 1, "name" to step.name, "state" to "pressed")
             step.act(); worked.isEnabled = true; failed.isEnabled = true
             show(now)
@@ -202,8 +199,8 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         step()
     }
 
-    /** The power steps count once, and wait for a change that is still running: a second press would undo the first. */
-    private fun rests() = steps.getOrNull(at)?.power == true && (pressed || now.powerResting)
+    /** The power steps wait for a change that is still running. */
+    private fun rests() = steps.getOrNull(at)?.power == true && now.powerResting
 
     private fun summary(words: String) {
         line = null; button = null

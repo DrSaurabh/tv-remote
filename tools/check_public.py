@@ -25,7 +25,7 @@ ALLOWED = {
     "22:33:44:55:66:77",
     "01234567-89ab-cdef-0123-456789abcdef", "01234567-89AB-CDEF-0123-456789ABCDEF",
     "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",                                    # the WebSocket standard's constant
-    'token":"12345678', 'token":12345678', 'secret = "sample+token/1"',          # in the tests of tv/
+    'token":"12345678', 'token":12345678', r'token\" : 12345678', 'secret = "sample+token/1"',          # in the tests of tv/
 }
 # Files that are not text, each known by its SHA-256.
 KNOWN_BINARIES = {
@@ -42,10 +42,10 @@ LONG_IS_FINE = [
 BAD_NAMES = re.compile(r"(?i)\.(jks|keystore|p12|pfx|pem|key|der|crt|cer|apk|aab|log|env|sqlite|db|zip|gz|7z)$|(^|/)(id_rsa|id_ed25519|local\.properties|\.env)[^/]*$|tv-remote-log_")
 RULES = [
     ("a private network address", re.compile(r"(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?!\.?\d)")),
-    ("a MAC address", re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])|(?<!\w)(?=\d*[A-Fa-f])(?=[A-Fa-f]*\d)[0-9A-Fa-f]{12}(?!\w)|(?i:fe80::[0-9a-f:]*ff:fe)")),
+    ("a MAC address", re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])|(?<![0-9A-Za-z])(?=\d*[A-Fa-f])(?=[A-Fa-f]*\d)[0-9A-Fa-f]{12}(?![0-9A-Za-z])|(?i:fe80:[0-9a-f:]*ff:fe)")),
     ("a device identifier", re.compile(r"[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}")),
     ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY")),
-    ("a token", re.compile(r"""(?i)token["']?[\s:=]{1,3}["']?\d{6,}""")),
+    ("a token", re.compile(r"""(?i)token(?:["'\\\s:=,]|%3D|String|to\b){1,12}\d{6,}""")),
     ("a GitHub or cloud key", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|sk-[\w-]{20,})")),
     ("an e-mail address", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")),
     ("a phone number", re.compile(r"(?<![\w.])\+\d{2}[ -]?\d{4,5}[ -]?\d{4,6}(?!\w)")),

@@ -61,10 +61,10 @@ class SocketTest {
         assertTrue("no answer\n" + log.joinToString("\n"), done.await(ms, TimeUnit.MILLISECONDS))
         @Suppress("UNCHECKED_CAST") return answer as T
     }
-    private fun find() = ask<FindResult> { engine.find(it) }
+    private fun find() = ask<FindResult> { engine.find(done = it) }
     private fun pair(tv: FakeTv): PairingResult {
         val found = (find() as FindResult.Tvs).found.single { it.duid == tv.duid }
-        return ask { engine.pair(found, it) }
+        return ask { engine.pair(found, done = it) }
     }
     private fun connected() = waitFor("a connection") { seen.isNotEmpty() && view.connected }
     private fun paired(tv: FakeTv) { app(tv); assertEquals(PairingResult.DONE, pair(tv)); connected(); Thread.sleep(1100) }
@@ -121,8 +121,8 @@ class SocketTest {
         assertEquals("the token was sent", before, tv.tokensSeen.size)
         assertTrue(tv.keys.isEmpty())
         assertTrue(find() is FindResult.Changed)
-        val change = ask<FindResult> { engine.find(it) } as FindResult.Changed
-        assertEquals(PairingResult.DONE, ask<PairingResult> { engine.pair(change.tv, it) })
+        val change = ask<FindResult> { engine.find(done = it) } as FindResult.Changed
+        assertEquals(PairingResult.DONE, ask<PairingResult> { engine.pair(change.tv, done = it) })
         connected()
         assertNull("a new pairing starts without the old token", tv.tokensSeen[before])
     }

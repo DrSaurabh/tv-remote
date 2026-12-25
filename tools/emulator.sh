@@ -7,6 +7,6 @@ sleep 5
 adb shell settings put system font_scale 1.3
 ./gradlew --no-daemon :app:connectedDebugAndroidTest && exit
 echo "What failed:"
-find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} + | head -c 20000
+find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} + | head -c 20000 || true
 adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -40
 exit 1

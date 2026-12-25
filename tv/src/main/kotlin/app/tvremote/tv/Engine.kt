@@ -91,8 +91,11 @@ class Engine(
     private var shown: View? = null
 
     private enum class Way { DECIDING, ON, OFF }
-    /** [knownOff]: the TV was off as far as we knew. [onOnly]: this change may turn it on and nothing else. */
-    private class Change(val startedAt: Long, val knownOff: Boolean, val tries: Int = 2, val onOnly: Boolean = knownOff) {
+    /** [knownOff]: the TV was off as far as we knew. */
+    private class Change(val startedAt: Long, val knownOff: Boolean, val tries: Int = 2, val want: Want = Want.EITHER) {
+        /** This change may turn it on and nothing else. */
+        val onOnly get() = want == Want.ON || (want == Want.EITHER && knownOff)
+
         var way = Way.DECIDING
         var keySent = false
         var answered = false
@@ -203,8 +206,10 @@ class Engine(
         refresh()
     }
 
-    /** The one button, on or off as the TV needs. With [onOnly] a TV that is on stays on. */
-    fun pressPower(onOnly: Boolean = false) = loop.post {
+    /** The one button turns it on or off as the TV needs. The test in Setup says which it wants, and never gets the other. */
+    enum class Want { EITHER, ON, OFF }
+
+    fun pressPower(want: Want = Want.EITHER) = loop.post {
         if (!accept("POWER", false)) return@post
         val now = loop.now()
         if (change != null) return@post journal.note("power", "ignored" to "a change is running")
@@ -215,7 +220,7 @@ class Engine(
         dropWaiting("power was pressed")
         waitForPress = false
         val knownOff = expectOff || now < justOnUntil
-        val begun = Change(now, knownOff, if (line == Line.UP) 4 else 2, knownOff || onOnly)
+        val begun = Change(now, knownOff, if (line == Line.UP) 4 else 2, want)
         change = begun
         loop.after(HOLD_ON) { refresh() }
         if (wifiReady) decide(begun, 1) else waitForWifi(begun, frontAt + WIFI_GRACE - now)
@@ -230,8 +235,11 @@ class Engine(
 
     // ------------------------------------------------------------ setup
 
-    /** Setup was closed. What it was doing ends without an answer, and the old pairing stays. */
-    fun leaveSetup() = loop.post {
+    private var setupOwner: Any? = null
+
+    /** The page [who] of Setup was closed. What it was doing ends without an answer, and the old pairing stays. */
+    fun leaveSetup(who: Any = this) = loop.post {
+        if (who !== setupOwner) return@post                     // another page has begun something since
         endSetup?.invoke() ?: return@post
         journal.note("setup", "step" to "left")
         dropWaiting("Setup was closed")
@@ -240,7 +248,8 @@ class Engine(
     }
 
     /** Looks for the TV: the known one first, else every one that answers. */
-    fun find(done: (FindResult) -> Unit) = loop.post {
+    fun find(who: Any = this, done: (FindResult) -> Unit) = loop.post {
+        setupOwner = who
         val here = wifi ?: return@post done(FindResult.NoWifi)
         journal.note("setup", "step" to "find")
         change?.let { finish(it, "Setup took over") }
@@ -272,7 +281,8 @@ class Engine(
     }
 
     /** Asks the TV to allow this device. The old pairing is replaced only when the TV says yes. */
-    fun pair(tv: TvDetails, done: (PairingResult) -> Unit) = loop.post {
+    fun pair(tv: TvDetails, who: Any = this, done: (PairingResult) -> Unit) = loop.post {
+        setupOwner = who
         val here = wifi ?: return@post done(PairingResult.FAILED)
         journal.note("setup", "step" to "pair", "ip" to tv.ip, "model" to tv.model)
         redactor.addIdentifier(tv.duid)
@@ -640,7 +650,7 @@ class Engine(
         val known = pairing ?: return finish(c, "not paired", well = false)
         if (otherWifi()) return finish(c, "another Wi-Fi", well = false)
         if (loop.now() >= c.limit) return sleptThrough(c)
-        if (expectOff) return turnOn(c)                         // nothing to ask: wake it at once
+        if (expectOff && c.want != Want.OFF) return turnOn(c)                         // nothing to ask: wake it at once
         c.reading = true
         val asked = loop.now()
         var settled = false
@@ -668,9 +678,11 @@ class Engine(
                     else -> turnOff(c, loop.now())
                 }
             }
+            tv != null && c.want == Want.OFF -> { finish(c, "it is off already"); tvIsOff(Off.OFF) }
             tv != null -> { lastAnswerAt = loop.now(); heardSinceFront = true; turnOn(c) }
             wifi == null -> waitForWifi(c, PATIENCE)            // not the TV's silence
             attempt < c.tries -> decide(c, attempt + 1)
+            c.want == Want.OFF -> { say(Message.NO_ANSWER); finish(c, "no answer", well = false) }
             else -> turnOn(c)
         }
         refresh()
