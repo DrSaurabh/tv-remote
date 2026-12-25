@@ -19,8 +19,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-private const val TAB_S6 = "w711dp-h1138dp-port-360dpi"
-private const val TAB_A9 = "w800dp-h1280dp-port-hdpi"
+private const val OLD_TABLET = "w711dp-h1138dp-port-360dpi"
+private const val TABLET = "w800dp-h1280dp-port-hdpi"
 private const val PHONE = "w400dp-h889dp-port-504dpi"
 
 abstract class WithTv {
@@ -41,7 +41,7 @@ abstract class WithTv {
 
 /** The whole app against the simulated TV, on the oldest and the newest Androids. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29, 36, 37], qualifiers = TAB_A9)
+@Config(sdk = [29, 36, 37], qualifiers = TABLET)
 class WholeAppTest : WithTv() {
 
     @Test fun `every button does its work`() {
@@ -153,6 +153,63 @@ class WholeAppTest : WithTv() {
         b.press("Back to Setup"); assertTrue(b.shows("Send the log"))
     }
 
+    @Test fun `in the test, TV on never turns the TV off, and TV off counts once`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button")
+        repeat(21) { b.press("Skip") }
+        b.press("TV on"); b.waitFor("an answer") { b.shows("The TV is on") }
+        assertFalse("KEY_POWER" in tv.keys); assertEquals(FakeTv.Power.ON, tv.power)
+        b.press("Stop the test"); b.press("Back to Setup"); b.press("Test every button"); repeat(20) { b.press("Skip") }
+        Thread.sleep(350); b.press("TV off"); b.waitFor("off") { b.shows("TV is off") }
+        assertTrue(b.knob("TV off").resting); Thread.sleep(350); b.press("TV off"); Thread.sleep(700); b.idle()
+        assertEquals(1, tv.keys.count { it == "KEY_POWER" }); assertEquals(false, b.app.shown?.powerResting)
+        b.press("It worked"); b.press("TV on"); b.waitFor("on") { b.shows("The TV is on") }
+        b.press("It worked"); assertTrue(b.shows("Every button has been tried. 2 worked"))
+    }
+
+    @Test fun `an old window that stops late does not cut off the new one`() {
+        val b = paired(); val new = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+        new.setup(); b.idle(); b.leave()
+        Thread.sleep(500); b.idle(); assertEquals(true, b.app.shown?.connected)
+        new.pause().stop(); b.waitFor("no connection") { b.app.shown?.connected == false }; new.destroy()
+    }
+
+    @Test fun `the pairing outlives the app`() {
+        bench = Bench().start(); val b = bench; b.waitFor("first start") { b.shows("Then press Find the TV") }
+        b.press("Find the TV"); b.waitFor("the remote", 20_000) { b.shows("Netflix") }; b.waitFor("a connection") { b.app.shown?.connected == true }
+        Thread.sleep(1050); b.press("TV on / off"); b.waitFor("off") { b.line == "TV is off. Press TV on / off" }; b.press("TV on / off")
+        b.waitFor("the change is written down") { FileStore(b.app, b.app.journal).change != null }
+        assertEquals(tv.token, FileStore(b.app, b.app.journal).pairing?.token)
+        b.waitFor("on") { b.line == "The TV is on" }
+        val before = tv.deviceNames.size; b.app.startNow(); b.app.cameToFront(b.activity)       // as after a new start of the app
+        b.waitFor("the same TV without asking") { tv.deviceNames.size > before && b.app.shown?.connected == true && b.shows("Netflix") }
+    }
+
+    @Test fun `leaving "Find the TV" half-way gives the remote back`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000)
+        tv.delayMs = 1500; b.press("Find the TV again"); b.waitFor("no connection") { b.app.shown?.connected == false }
+        b.press("Back to Setup"); tv.delayMs = 0; b.press("Back to the remote"); b.waitFor("a connection") { b.app.shown?.connected == true }
+    }
+
+    @Test fun `a press vibrates, a long hold says what it is for`() {
+        val b = paired(); val motor = shadowOf(b.app.getSystemService(android.os.Vibrator::class.java)); motor.setHasVibrator(true)
+        assertEquals(0, motor.milliseconds); b.press("Up"); assertEquals(30, motor.milliseconds)
+        val area = b.all().first { it is MessageLine }; val at = b.middle(area); val looper = shadowOf(android.os.Looper.getMainLooper())
+        fun send(action: Int) = b.activity.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, action, at.first, at.second, 0))
+        b.waitFor("an empty line") { b.line == null }
+        send(android.view.MotionEvent.ACTION_DOWN); looper.idleFor(java.time.Duration.ofMillis(1900)); Thread.sleep(100); b.idle(); assertNull(b.line)
+        looper.idleFor(java.time.Duration.ofMillis(200)); b.waitFor("the hint") { b.line == "Keep holding for Setup" }
+        send(android.view.MotionEvent.ACTION_UP); b.waitFor("nothing again") { b.line == null }; assertTrue(b.shows("Netflix"))
+    }
+
+    @Test fun `the pop-up hides the remote from a screen reader, and the sheet keeps clear of Android's bars`() {
+        val b = paired(); val main = b.all().first { it is MainScreen }
+        b.press("More apps"); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, main.importantForAccessibility)
+        b.press("Back to the remote"); assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, main.importantForAccessibility)
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        b.root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(1, 20, 3, 40)).build())
+        assertEquals(listOf(1, 20, 3, 40), b.root.run { listOf(paddingLeft, paddingTop, paddingRight, paddingBottom) })
+    }
+
     @Test fun `the screen stays on for ten minutes after the last press`() {
         val b = paired(); fun on() = b.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
         val looper = shadowOf(android.os.Looper.getMainLooper())
@@ -173,7 +230,7 @@ class WholeAppTest : WithTv() {
 
 /** How it looks: the same on every device and at every font size. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = TAB_A9)
+@Config(sdk = [36], qualifiers = TABLET)
 class LookTest : WithTv() {
 
     @Test fun `every message fits two lines of the space`() {
@@ -220,9 +277,9 @@ class LookTest : WithTv() {
         assertTrue("${view.contentDescription}", x - view.width * scale / 2 >= -1 && x + view.width * scale / 2 <= root.width + 1 && y - view.height * scale / 2 >= -1 && y + view.height * scale / 2 <= root.height + 1)
     }
 
-    @Test fun `tour of the A9 size`() = tour("a9")
+    @Test fun `tour of a new tablet`() = tour("tablet")
     @Config(qualifiers = "w800dp-h1280dp-port-mdpi") @Test fun `tour at the size of the agreed pictures`() = tour("design")
-    @Config(qualifiers = TAB_S6) @Test fun `tour of the S6 size`() = tour("s6")
+    @Config(qualifiers = OLD_TABLET) @Test fun `tour of an older tablet`() = tour("older")
     @Config(qualifiers = PHONE) @Test fun `tour of a tall phone`() = tour("phone")
 
     @Test fun `every page of finding the TV fits`() {
@@ -249,7 +306,7 @@ class LookTest : WithTv() {
     }
 
     @Test fun `the device's font size changes nothing`() {
-        val normal = mainAt(1f, TAB_A9); val large = mainAt(2f, TAB_A9)
+        val normal = mainAt(1f, TABLET); val large = mainAt(2f, TABLET)
         assertTrue(normal.sameAs(large))
     }
 

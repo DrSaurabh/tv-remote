@@ -132,7 +132,7 @@ class FindScreen(context: Context, private val engine: Engine, private val first
 /** Walks through every command, power last. The answers go into the log. */
 @SuppressLint("ViewConstructor")
 class TestScreen(context: Context, engine: Engine, private val journal: Journal, private val send: () -> Unit, private val done: () -> Unit) : Sheet(context) {
-    private class Step(val name: String, val look: String, val act: () -> Unit)
+    private class Step(val name: String, val look: String, val power: Boolean = false, val act: () -> Unit)
     private val steps = listOf(
         Step("Start again", "The TV shows its Home screen.") { engine.press(Key.START) },
         Step("Right", "The mark on the Home screen moves to the right.") { engine.press(Key.RIGHT) },
@@ -154,12 +154,14 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         Step("YouTube", "YouTube opens. Start any video before you go on.") { engine.press(TvApp.YOUTUBE) },
         Step("Pause", "The video stops.") { engine.press(Key.PAUSE) },
         Step("Play", "The video goes on.") { engine.press(Key.PLAY) },
-        Step("TV off", "The TV goes off.") { engine.pressPower() },
-        Step("TV on", "The TV comes on. Give it a minute.") { engine.pressPower() },
+        Step("TV off", "The TV goes off.", true) { engine.pressPower() },
+        Step("TV on", "The TV comes on. Give it a minute.", true) { engine.pressPower(onOnly = true) },
     )
     private var at = 0
     private val answers = LinkedHashMap<String, String>()
     private var line: Words? = null
+    private var button: Knob? = null
+    private var pressed = false
     private var now = Shown()
 
     init { journal.note("test", "state" to "begun", "steps" to steps.size); step() }
@@ -177,9 +179,13 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         val worked = Knob(context, "It worked", Look(Ink.TEAL, Ink.WHITE, 34f, 20f)) { answer("worked") }
         val failed = Knob(context, "It did not", Look(Ink.TEAL, Ink.WHITE, 34f, 20f)) { answer("did not work") }
         worked.isEnabled = false; failed.isEnabled = false          // first press, then judge
-        put(Knob(context, step.name, Look(Ink.GREEN, Ink.WHITE, 48f)) {
+        pressed = false
+        button = put(Knob(context, step.name, Look(Ink.GREEN, Ink.WHITE, 48f)) {
+            if (rests()) return@Knob
+            pressed = true
             journal.note("test", "step" to at + 1, "name" to step.name, "state" to "pressed")
             step.act(); worked.isEnabled = true; failed.isEnabled = true
+            show(now)
         }, 40, 476, 720, 160)
         line = put(Words(context, "", 30f, true, Ink.WORDS, centred = true), 40, 652, 720, 44)
         put(worked, 40, 716, 352, 130)
@@ -196,8 +202,11 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         step()
     }
 
+    /** The power steps count once, and wait for a change that is still running: a second press would undo the first. */
+    private fun rests() = steps.getOrNull(at)?.power == true && (pressed || now.powerResting)
+
     private fun summary(words: String) {
-        line = null
+        line = null; button = null
         fun list(what: String) = answers.filterValues { it == what }.keys
         journal.note("test", "state" to "ended", "worked" to list("worked").size, "did-not" to list("did not work").joinToString(), "skipped" to list("skipped").size)
         val failed = list("did not work")
@@ -208,7 +217,7 @@ class TestScreen(context: Context, engine: Engine, private val journal: Journal,
         put(Knob(context, "Back to Setup", MAIN) { done() }, 40, 1120, 720, 120)
     }
 
-    fun show(shown: Shown) { now = shown; line?.text = shown.message?.text?.replace('\n', ' ') ?: "" }
+    fun show(shown: Shown) { now = shown; line?.text = shown.message?.text?.replace('\n', ' ') ?: ""; button?.resting = rests() }
 }
 
 /** The newest lines first. The only thing in the app that scrolls. */

@@ -80,17 +80,21 @@ class FileJournal(
         }
     }
 
-    /** The newest [count] lines, newest first. */
+    /** The newest [count] entries, newest first. An entry that takes several lines, such as a crash, stays in its order. */
     fun newest(count: Int): List<String> {
         flush()
-        val lines = ArrayDeque<String>()
+        val entries = ArrayDeque<String>()
+        var rest = ""
         synchronized(fileLock) {
             for (file in files().asReversed()) {
-                val here = file.readLines()
-                for (line in here.asReversed()) { lines.addLast(line); if (lines.size >= count) return lines.toList() }
+                for (line in file.readLines().asReversed()) {
+                    if (!BEGINS.containsMatchIn(line)) { rest = "\n" + line + rest; continue }
+                    entries.addLast(line + rest); rest = ""
+                    if (entries.size >= count) return entries.toList()
+                }
             }
         }
-        return lines.toList()
+        return entries.toList()
     }
 
     private fun line(what: String, details: Array<out Pair<String, Any?>>): String {
@@ -152,6 +156,7 @@ class FileJournal(
     companion object {
         private const val MAX_LINE = 20_000
         private val NAME = Regex("remote-([0-9]{8})\\.log")
+        private val BEGINS = Regex("^\\d{4}-\\d\\d-\\d\\d ")
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS xxx")
         fun trace(error: Throwable): String = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString().trimEnd()
     }

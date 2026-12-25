@@ -58,6 +58,15 @@ class KeepingTest {
         assertEquals("in order", export.sortedBy { it.substringAfter("n=").toInt() }, export)
     }
 
+    @Test fun `a crash keeps the order of its lines among the newest`() {
+        val journal = journal(bytes = 100_000)
+        journal.note("before"); journal.trouble("fell over", IllegalStateException("made for the test")); journal.note("after"); journal.flush()
+        val newest = journal.newest(3)
+        assertTrue(newest[0].endsWith("after")); assertTrue(newest[2].endsWith("before"))
+        val crash = newest[1].lines()
+        assertTrue(newest[1], crash.size > 2 && "fell over" in crash[0] && crash.indexOfFirst { "made for the test" in it } < crash.indexOfFirst { it.trim().startsWith("at ") })
+    }
+
     @Test fun `old files go, and a clock set back changes no order`() {
         val journal = journal(files = 10)
         repeat(30) { journal.note("line", "n" to it) }; journal.flush()

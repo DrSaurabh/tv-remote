@@ -172,6 +172,17 @@ class EngineTest {
         h.power().run(1000); assertEquals(0, h.powerKeys)
     }
 
+    @Test fun `a press that may only turn it on never turns it off, and leaves no wrong memory`() {
+        val h = home().open(); h.engine.pressPower(onOnly = true); h.run(3000)
+        assertEquals(0, h.powerKeys); assertEquals(Message.TV_IS_ON, h.line); assertEquals(State.ON, h.tv.state)
+        h.run(12_000).power().run(3000); assertEquals("the ordinary press still works", 1, h.powerKeys)
+        val off = home { state = State.STANDBY }.open(); off.engine.pressPower(onOnly = true); off.run(30_000)
+        assertEquals(State.ON, off.tv.state)
+        val lost = home().open(); lost.link.wifiUp = false; lost.engine.wifiIs(null); lost.engine.pressPower(onOnly = true); lost.run(70_000)
+        assertFalse(lost.view.powerResting); lost.link.wifiUp = true; lost.engine.wifiIs(lost.wifi); lost.run(5000)
+        lost.power().run(3000); assertEquals("nobody ever saw it off", 1, lost.powerKeys)
+    }
+
     @Test fun `turning off is refused for ten seconds at most`() {
         val h = home { state = State.SILENT }.open(12_000).power().run(6500)
         assertEquals(State.ON, h.tv.state)

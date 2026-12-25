@@ -91,7 +91,8 @@ class Engine(
     private var shown: View? = null
 
     private enum class Way { DECIDING, ON, OFF }
-    private class Change(val startedAt: Long, val onOnly: Boolean, val tries: Int = 2) {
+    /** [knownOff]: the TV was off as far as we knew. [onOnly]: this change may turn it on and nothing else. */
+    private class Change(val startedAt: Long, val knownOff: Boolean, val tries: Int = 2, val onOnly: Boolean = knownOff) {
         var way = Way.DECIDING
         var keySent = false
         var answered = false
@@ -202,7 +203,8 @@ class Engine(
         refresh()
     }
 
-    fun pressPower() = loop.post {
+    /** The one button, on or off as the TV needs. With [onOnly] a TV that is on stays on. */
+    fun pressPower(onOnly: Boolean = false) = loop.post {
         if (!accept("POWER", false)) return@post
         val now = loop.now()
         if (change != null) return@post journal.note("power", "ignored" to "a change is running")
@@ -212,7 +214,8 @@ class Engine(
         if (!wifiReady && now - frontAt >= WIFI_GRACE) { noWifiSince = now - PATIENCE; return@post showAgain() }
         dropWaiting("power was pressed")
         waitForPress = false
-        val begun = Change(now, expectOff || now < justOnUntil, if (line == Line.UP) 4 else 2)
+        val knownOff = expectOff || now < justOnUntil
+        val begun = Change(now, knownOff, if (line == Line.UP) 4 else 2, knownOff || onOnly)
         change = begun
         loop.after(HOLD_ON) { refresh() }
         if (wifiReady) decide(begun, 1) else waitForWifi(begun, frontAt + WIFI_GRACE - now)
@@ -755,7 +758,7 @@ class Engine(
             c.standbySince = null
             val gone = noWifiSince
             if (!c.answered && gone != null && now - gone >= PATIENCE) {
-                expectOff = c.onOnly                    // it was never the TV's silence
+                expectOff = c.knownOff                  // it was never the TV's silence
                 finish(c, "no Wi-Fi", well = false)
             }
             return

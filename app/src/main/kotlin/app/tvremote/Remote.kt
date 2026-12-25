@@ -91,6 +91,12 @@ open class RemoteApp : Application() {
         }
     }
 
+    private var inFront: Any? = null
+
+    /** The window [who] is in front. Android may stop an old window after a new one has started: only the newest counts. */
+    fun cameToFront(who: Any) { inFront = who; engine.toFront() }
+    fun wentBack(who: Any) { if (inFront === who) { inFront = null; engine.toBack() } }
+
     protected open fun wifiIs(through: Network?, now: Wifi?) {
         network = through
         wifi = now

@@ -31,8 +31,8 @@ class MainActivity : Activity() {
         onUserInteraction()
     }
 
-    override fun onStart() { super.onStart(); app.engine.toFront() }
-    override fun onStop() { app.engine.toBack(); super.onStop() }
+    override fun onStart() { super.onStart(); app.cameToFront(this) }
+    override fun onStop() { app.wentBack(this); super.onStop() }
 
     override fun onDestroy() {
         main.removeCallbacks(letSleep)
@@ -85,6 +85,7 @@ class MainActivity : Activity() {
 
     private fun moreApps() {
         if (popup != null) return
+        app.journal.note("screen", "shown" to "MoreApps")
         popup = MoreApps(this, app.engine, ::closePopup)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.addView(popup, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -93,6 +94,7 @@ class MainActivity : Activity() {
     private fun closePopup() {
         val open = popup ?: return
         popup = null
+        app.journal.note("screen", "closed" to "MoreApps")
         root.removeView(open)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
@@ -103,6 +105,7 @@ class MainActivity : Activity() {
     /** The device's own Back never leaves the remote by accident. */
     @Suppress("OVERRIDE_DEPRECATION", "MissingSuperCall")
     override fun onBackPressed() {
+        app.journal.note("press", "button" to "the device's Back")
         when {
             popup != null -> closePopup()
             screen is SetupScreen -> remote()

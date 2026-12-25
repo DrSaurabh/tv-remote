@@ -30,6 +30,7 @@ class Runner : AndroidJUnitRunner() {
 class EmulatorApp : RemoteApp() {
     /** What the device's own Wi-Fi was reported to be. The app under test is told another one. */
     @Volatile var realWifi: Wifi? = null
+    @Volatile var firstWifi: Wifi? = null
     override fun rule(wifi: Wifi) = object : AddressRule {
         override fun allows(ip: String) = ip == "127.0.0.2"
         override fun allowsWake(ip: String) = ip == "127.0.0.2"
@@ -37,7 +38,7 @@ class EmulatorApp : RemoteApp() {
     override val ports get() = tv.ports.let { Ports(it[0], it[1], it[2], it[3]) }
     override fun begin() = Unit
     override fun wifiIs(through: Network?, now: Wifi?) {
-        if (now != null) realWifi = now
+        realWifi = now; if (firstWifi == null) firstWifi = now
         super.wifiIs(null, Wifi("127.0.0.1", 24))
     }
     fun startNow() { super.begin(); super.wifiIs(null, Wifi("127.0.0.1", 24)) }
@@ -82,6 +83,9 @@ class EmulatorTest {
     }
     private fun press(name: String) { touch { it is Knob && it.contentDescription == name && it.isEnabled }; SystemClock.sleep(350) }
 
+    private fun back() { device.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); device.waitForIdleSync() }
+    private fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(device.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+
     private fun picture(name: String) {
         device.waitForIdleSync(); SystemClock.sleep(300)
         val folder = File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return).apply { mkdirs() }
@@ -111,7 +115,8 @@ class EmulatorTest {
         press("TV on / off"); waitFor("off") { line() == "TV is off. Press TV on / off" }; picture("6-off")
         press("TV on / off"); waitFor("on") { line() == "The TV is on" }
 
-        onScreen { activity.onBackPressed() }; assertFalse("Back never leaves the remote", activity.isFinishing)
+        press("More apps"); back(); waitFor("the pop-up to close") { texts().none { it == "Prime Video" } }
+        back(); SystemClock.sleep(500); assertFalse("Back never leaves the remote", activity.isFinishing); shows("Netflix")
         touch(5400) { it is MessageLine }; shows("Test every button"); waitFor("the state") { texts().any { "Connected. Last answer" in it } }; picture("7-setup")
         press("Test every button"); shows("1 of 22"); press("Start again"); press("It worked"); shows("2 of 22"); picture("8-test"); press("Stop the test"); shows("1 worked"); press("Back to Setup")
         press("Look at the log"); SystemClock.sleep(1000); picture("9-log"); press("Back to Setup")
@@ -119,10 +124,13 @@ class EmulatorTest {
         val log = LogProvider.build(app).readText()
         for (secret in listOf(tv.token, tv.mac, tv.duid.removePrefix("uuid:"), tv.name)) assertFalse("the log holds something private", log.contains(secret, ignoreCase = true))
         press("Back to the remote"); press("Close this app"); waitFor("the end") { activity.isFinishing }
+        waitFor("the app to leave the recent list") { app.getSystemService(android.app.ActivityManager::class.java).appTasks.none { it.taskInfo.baseIntent.component?.className == MainActivity::class.java.name } }
 
         // The device's own Wi-Fi was seen, and the real rule works with it.
-        waitFor("the device's own Wi-Fi") { app.realWifi != null }
-        val wifi = app.realWifi!!
+        waitFor("the device's own Wi-Fi") { app.firstWifi != null }
+        val wifi = app.firstWifi!!
         assertFalse(HomeRule(wifi).allows(wifi.address)); assertFalse(HomeRule(wifi).allows("127.0.0.2")); assertEquals(2, RemoteApp.wakeTargets(wifi).size)
+        shell("svc wifi disable"); waitFor("the lost Wi-Fi to be noticed", 60_000) { app.realWifi == null }
+        shell("svc wifi enable"); waitFor("the Wi-Fi to be back", 90_000) { app.realWifi != null }
     }
 }

@@ -5,4 +5,8 @@ adb shell wm size "$SIZE"
 adb shell wm density "$DENSITY"
 sleep 5
 adb shell settings put system font_scale 1.3
-./gradlew --no-daemon :app:connectedDebugAndroidTest
+./gradlew --no-daemon :app:connectedDebugAndroidTest && exit
+echo "What failed:"
+find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} + | head -c 20000
+adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -40
+exit 1

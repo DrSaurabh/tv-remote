@@ -17,7 +17,7 @@ It needs Android 10 or later and a Samsung TV on the same Wi-Fi. It was made for
 
 ## Building it
 
-You need Java 17 or later and the Android SDK.
+You need Java 21 and the Android SDK.
 
     ./gradlew test                  # all tests that need no device
     ./gradlew :app:assembleDebug    # app/build/outputs/apk/debug
