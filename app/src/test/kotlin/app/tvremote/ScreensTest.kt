@@ -91,6 +91,7 @@ class WholeAppTest : WithTv() {
         TestApp.wifi = null; bench = Bench().start(); val b = bench
         b.app.changeWifi(null)
         b.waitFor("first start") { b.shows("Then press Find the TV") }
+        b.activity.onBackPressed(); b.idle(); assertTrue("Back does not open Setup", b.shows("Then press Find the TV"))
         b.press("Find the TV"); b.waitFor("Wi-Fi") { b.shows("Turn on the Wi-Fi on this device, then try again.") }
         tv.power = FakeTv.Power.OFF
         b.app.changeWifi(Wifi("127.0.0.1", 24)); b.press("Try again"); b.waitFor("none", 20_000) { b.shows("No TV found. Turn the TV on with its own remote") }
@@ -101,6 +102,8 @@ class WholeAppTest : WithTv() {
         b.touch(area, 4900); assertTrue(b.shows("Netflix"))
         b.touch(area, 5000); assertTrue(b.shows("Test every button"))
         b.waitFor("the state") { b.shows("Connected. Last answer") }
+        val state = b.all().filterIsInstance<Words>().first { "Last answer" in it.text }; state.text = "old"
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1100)); assertTrue("told anew each second", "Last answer" in state.text)
         b.press("Back to the remote"); assertTrue(b.shows("Netflix"))
         b.touch(area.let { b.all().first { v -> v is MessageLine } }, 5000); b.activity.onBackPressed(); b.idle(); assertTrue(b.shows("Netflix"))
     }
@@ -185,6 +188,10 @@ class WholeAppTest : WithTv() {
             b.touch(b.all().first { it is MessageLine }, 5000); b.press("Find the TV again")
             b.waitFor("the choice", 25_000) { b.shows("Or choose another TV") }
             b.doubleTap("The other TV"); assertTrue(b.shows("Use \"The other TV\" from now on?")); assertEquals(0, other.connections)
+            fun closed() = b.app.journal.newest(400).count { "closed by the app" in it }
+            other.verdict = FakeTv.Verdict.SAY_NOTHING; b.press("Yes, use this TV"); b.waitFor("the question on the TV") { other.connections == 1 }; Thread.sleep(500); val before = closed()
+            b.press("Back to Setup"); b.waitFor("the end of the question", 5000) { closed() > before }; other.verdict = FakeTv.Verdict.ALLOW
+            b.press("Find the TV again"); b.waitFor("the choice", 25_000) { b.shows("Or choose another TV") }; b.press("The other TV")
             b.press("No, keep the old one"); assertTrue(b.shows("Or choose another TV")); assertEquals(tv.duid, FileStore(b.app, b.app.journal).pairing?.duid)
             b.press("The other TV"); b.press("Yes, use this TV"); b.waitFor("the new TV") { b.shows("The TV is connected.") }
             assertEquals(other.duid, FileStore(b.app, b.app.journal).pairing?.duid)
@@ -264,6 +271,9 @@ class WholeAppTest : WithTv() {
         send(android.view.MotionEvent.ACTION_DOWN); looper.idleFor(java.time.Duration.ofMillis(1900)); Thread.sleep(100); b.idle(); assertNull(b.line)
         looper.idleFor(java.time.Duration.ofMillis(200)); b.waitFor("the hint") { b.line == "Keep holding for Setup" }
         send(android.view.MotionEvent.ACTION_UP); b.waitFor("nothing again") { b.line == null }; assertTrue(b.shows("Netflix"))
+        fun later(action: Int) = b.activity.dispatchTouchEvent(android.view.MotionEvent.obtain(9000, 9000, action, at.first, at.second, 0))
+        later(android.view.MotionEvent.ACTION_DOWN); looper.idleFor(java.time.Duration.ofMillis(2100)); b.waitFor("the hint again") { b.line == "Keep holding for Setup" }
+        later(android.view.MotionEvent.ACTION_CANCEL); looper.idleFor(java.time.Duration.ofSeconds(6)); assertTrue("Android took the finger away", b.shows("Netflix"))
     }
 
     @Test fun `the pop-up hides the remote from a screen reader, and the sheet keeps clear of Android's bars`() {
@@ -273,6 +283,12 @@ class WholeAppTest : WithTv() {
         if (android.os.Build.VERSION.SDK_INT < 30) return
         b.root.dispatchApplyWindowInsets(android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(1, 20, 3, 40)).build())
         assertEquals(listOf(1, 20, 3, 40), b.root.run { listOf(paddingLeft, paddingTop, paddingRight, paddingBottom) })
+    }
+
+    @Test fun `waking calls everybody in the Wi-Fi's own range`() {
+        assertEquals(listOf("255.255.255.255", "192.0.2.255"), RemoteApp.wakeTargets(Wifi("192.0.2.5", 24)))
+        assertEquals(listOf("255.255.255.255", "198.51.101.255"), RemoteApp.wakeTargets(Wifi("198.51.100.7", 23)))
+        assertEquals(listOf("255.255.255.255"), RemoteApp.wakeTargets(null))
     }
 
     @Test fun `the screen stays on for ten minutes after the last press`() {
@@ -392,6 +408,13 @@ class LookTest : WithTv() {
     @Config(qualifiers = "w1200dp-h800dp-land-hdpi") @Test fun `in a wide window the same layout stands upright in the middle`() {
         val b = paired(); b.picture("wide"); fits(b)
         val (x, _) = b.middle(b.knob("Close this app")); assertEquals(b.activity.window.decorView.width / 2f, x, 2f)
+    }
+
+    @Test fun `words that change are drawn anew`() {
+        val words = Words(org.robolectric.RuntimeEnvironment.getApplication(), "Connected.", 28f).apply { layout(0, 0, 400, 60) }
+        fun drawn() = android.graphics.Bitmap.createBitmap(400, 60, android.graphics.Bitmap.Config.ARGB_8888).also { words.draw(android.graphics.Canvas(it)) }
+        val before = drawn(); assertTrue(before.sameAs(drawn())); shadowOf(words).clearWasInvalidated()
+        words.text = "No answer yet."; assertTrue(shadowOf(words).wasInvalidated()); assertFalse(before.sameAs(drawn()))
     }
 
     @Test fun `a pressed button and a resting one look different`() {

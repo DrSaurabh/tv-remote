@@ -7,7 +7,7 @@
 It knows shapes, not values: this file is public too. What looks private but is made up
 is listed in ALLOWED, one by one. Exit status 0 means that everything was read and is clean.
 """
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 import argparse
 import hashlib
@@ -39,7 +39,7 @@ LONG_IS_FINE = [
     re.compile(r"^distributionSha256Sum=[0-9a-f]{64}$"),
     re.compile(r'^    "[0-9a-f]{64}",        # '),
 ]
-BAD_NAMES = re.compile(r"(?i)\.(jks|keystore|p12|pfx|pem|key|der|crt|cer|apk|aab|log|env|sqlite|db|zip|gz|7z)$|(^|/)(id_rsa|id_ed25519|local\.properties|\.env)[^/]*$|tv-remote-log_")
+BAD_NAMES = re.compile(r"(?i)\.(jks|keystore|p12|pfx|pem|key|der|crt|cer|apk|aab|log|env|sqlite|db|zip|gz|7z)$|(^|/)(id_rsa|id_ed25519|local\.properties|\.env)[^/]*$|(^|/)(key-base64|password)[^/]*\.txt$|(^|/)tv-remote-key/|tv-remote-log_")
 RULES = [
     ("a private network address", re.compile(r"(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?!\.?\d)")),
     ("a MAC address", re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])|(?<![0-9A-Za-z])(?=\d*[A-Fa-f])(?=[A-Fa-f]*\d)[0-9A-Fa-f]{12}(?![0-9A-Za-z])|(?i:fe80:[0-9a-f:]*ff:fe)")),
@@ -53,6 +53,15 @@ RULES = [
     ("a long secret-looking string", re.compile(r"(?<![\w+/=-])(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[A-Za-z0-9+/_=-]{40,}(?![\w+/=-])|(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")),
 ]
 NOREPLY = re.compile(r"^(?:\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com$|^noreply@github\.com$|^noreply@anthropic\.com$")
+# A path is made of words and numbers. A key as text has slashes too, but its letters, capitals and digits change places all the time.
+WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+|\d+")
+
+
+def is_path(value):
+    words = WORD.findall(value)
+    return value.count("/") > 1 and "+" not in value and sum(map(len, words)) >= 3 * len(words)
+
+
 # A web address with a long path is no secret.
 URL = re.compile(r"https?://[^\s\"'<>)]+")
 
@@ -70,8 +79,8 @@ def look(text, where, found):
                 value = hit.group()
                 if value in ALLOWED or (what == "an e-mail address" and NOREPLY.match(value)):
                     continue
-                if what.startswith("a long") and (value.count("/") > 1 or re.fullmatch(r"[a-z-]+", value)):
-                    continue                                                    # a path
+                if what.startswith("a long") and (is_path(value) or re.fullmatch(r"[a-z-]+", value)):
+                    continue
                 found.append(f"{where}:{number}: looks like {what} (starts with {value[:3]!r}, {len(value)} characters)")
 
 

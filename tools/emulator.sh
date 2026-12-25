@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the app's test on the emulator that is on, at the screen size SIZE and the density DENSITY.
 set -euo pipefail
+touch /tmp/emulator-tests-begun           # from here on a failure is ours, not the emulator's
 # A new Android may still be busy with itself, or restart parts of itself, when it is spoken to.
 again() { for _ in $(seq 40); do "$@" && return; sleep 3; done; return 1; }
 again adb shell wm size "$SIZE"

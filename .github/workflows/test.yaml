@@ -1,4 +1,4 @@
-# version 0.1.0
+# version 0.3.0
 name: Test
 
 on:
@@ -42,7 +42,9 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - run: ./gradlew --no-daemon test :app:lintDebug :app:assembleDebug
+      - run: ./gradlew --no-daemon test :app:lintDebug :app:assembleDebug :app:assembleRelease
+      - name: Try the signing with a key that is thrown away
+        run: bash tools/test_signing.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -80,11 +82,14 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        env:
+      - name: Test on the emulator
+        id: first
+        continue-on-error: true
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env: &sizes
           SIZE: ${{ matrix.size }}
           DENSITY: ${{ matrix.density }}
-        with:
+        with: &emulator
           api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
@@ -93,6 +98,18 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: bash tools/emulator.sh
+      # The newest Android sometimes restarts itself before the tests have begun. Only then is there a second start.
+      - name: A failed test is a failure
+        id: judge
+        if: steps.first.outcome == 'failure'
+        run: |
+          if [ -e /tmp/emulator-tests-begun ]; then echo "The tests had begun, and failed."; exit 1; fi
+          echo "again=yes" >> "$GITHUB_OUTPUT"
+      - name: Start the emulator once more
+        if: steps.judge.outputs.again == 'yes'
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env: *sizes
+        with: *emulator
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

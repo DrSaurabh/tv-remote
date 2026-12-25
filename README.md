@@ -27,10 +27,14 @@ You need Java 21 and the Android SDK.
 | `tv/` | Talks to the TV and decides what every press does. No Android in it |
 | `faketv/` | A simulated TV, for tests only |
 | `app/` | The screens |
-| `tools/` | `check_public.py`, which keeps private things out of this repository |
+| `tools/` | `check_public.py`, which keeps private things out of this repository; making the signing key, and signing |
 | `docs/` | [How it works, and why](docs/design.md) |
 
 To hold a finger on the empty space beside "TV on / off" for five seconds opens Setup.
+
+## Signing it
+
+The workflow "Sign" is started by hand and works on `main` only. It takes the key from the secrets `KEY_BASE64` and `KEY_PASSWORD` of an environment named `signing`, which only `main` may use and which should ask its owner first (a required reviewer). `tools/make_signing_key.sh` makes such a key. Every version has to be signed with the same one, or Android refuses the update.
 
 ## Credits
 
