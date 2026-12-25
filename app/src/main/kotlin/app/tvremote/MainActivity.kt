@@ -1,0 +1,134 @@
+package app.tvremote
+
+import android.app.Activity
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.Toast
+import app.tvremote.tv.View as Shown
+
+/** The one window. It shows one screen at a time, and the pop-up over the remote. */
+class MainActivity : Activity() {
+    private val app get() = application as RemoteApp
+    private lateinit var root: FrameLayout
+    private var screen: View? = null
+    private var popup: View? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val letSleep = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(null)
+        root = FrameLayout(this).apply { setBackgroundColor(Ink.PAPER) }
+        root.setOnApplyWindowInsetsListener { view, insets -> fitBetweenBars(view, insets) }
+        setContentView(root)
+        app.watcher = ::show
+        app.shown?.let(::show)
+        onUserInteraction()
+    }
+
+    override fun onStart() { super.onStart(); app.engine.toFront() }
+    override fun onStop() { app.engine.toBack(); super.onStop() }
+
+    override fun onDestroy() {
+        main.removeCallbacks(letSleep)
+        if (app.watcher == ::show) app.watcher = null
+        super.onDestroy()
+    }
+
+    /** Android's own bars stay where they are, and the sheet fits between them. */
+    @Suppress("DEPRECATION")
+    private fun fitBetweenBars(view: View, insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        } else view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+        return insets
+    }
+
+    /** The screen stays on for 10 minutes after the last press, then the device decides. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        main.removeCallbacks(letSleep)
+        main.postDelayed(letSleep, SCREEN_ON)
+    }
+
+    // ------------------------------------------------------------ screens
+
+    private fun go(next: View) {
+        app.journal.note("screen", "shown" to next.javaClass.simpleName)
+        closePopup()
+        root.removeAllViews()
+        screen = next
+        root.addView(next, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        app.shown?.let(::show)
+    }
+
+    private fun show(now: Shown) {
+        if (screen == null) return if (now.paired) remote() else firstStart()
+        when (val it = screen) {
+            is MainScreen -> it.show(now)
+            is SetupScreen -> it.show(now)
+            is TestScreen -> it.show(now)
+        }
+    }
+
+    private fun remote() = go(MainScreen(this, app.engine, ::moreApps, ::setup, ::close))
+    private fun firstStart() = go(FindScreen(this, app.engine, true, ::sendLog, ::remote))
+    private fun setup() = go(SetupScreen(this, { go(FindScreen(this, app.engine, false, ::sendLog, ::setup)) },
+        { go(TestScreen(this, app.engine, app.journal, ::sendLog, ::setup)) }, ::sendLog, { go(LogScreen(this, app, ::setup)) }, ::remote))
+
+    private fun moreApps() {
+        if (popup != null) return
+        popup = MoreApps(this, app.engine, ::closePopup)
+        screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.addView(popup, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    }
+
+    private fun closePopup() {
+        val open = popup ?: return
+        popup = null
+        root.removeView(open)
+        screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    /** "Close this app": waits until a power change has ended, then leaves the recent list too. */
+    private fun close() = app.engine.askToClose { main.post { finishAndRemoveTask() } }
+
+    /** The device's own Back never leaves the remote by accident. */
+    @Suppress("OVERRIDE_DEPRECATION", "MissingSuperCall")
+    override fun onBackPressed() {
+        when {
+            popup != null -> closePopup()
+            screen is SetupScreen -> remote()
+            screen is TestScreen || screen is LogScreen -> setup()
+            screen is FindScreen && app.shown?.paired == true -> setup()
+        }
+    }
+
+    // ------------------------------------------------------------ the log
+
+    private var sending = false
+
+    private fun sendLog() {
+        if (sending) return
+        sending = true
+        app.journal.note("log", "state" to "to be sent")
+        Thread {
+            val file = try { LogProvider.build(app) } catch (error: java.io.IOException) { app.journal.trouble("the log could not be built", error); null }
+            main.post {
+                sending = false
+                if (isDestroyed) return@post
+                if (file == null) Toast.makeText(this, "That did not work. Is this device full?", Toast.LENGTH_LONG).show()
+                else startActivity(LogProvider.share(this, file))
+            }
+        }.start()
+    }
+
+    private companion object { const val SCREEN_ON = 10 * 60 * 1000L }
+}
