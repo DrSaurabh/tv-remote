@@ -1,4 +1,4 @@
-# version 0.1.0
+# version 0.2.0
 name: Test
 
 on:
@@ -42,7 +42,9 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - run: ./gradlew --no-daemon test :app:lintDebug :app:assembleDebug
+      - run: ./gradlew --no-daemon test :app:lintDebug :app:assembleDebug :app:assembleRelease
+      - name: Try the signing with a key that is thrown away
+        run: bash tools/test_signing.sh app/build/outputs/apk/release/app-release-unsigned.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

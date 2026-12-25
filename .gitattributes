@@ -1,0 +1,9 @@
+# Scripts must keep their line ends on Windows too, or bash cannot read them.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+gradlew text eol=lf
+*.bat -text
+*.jar binary
+*.ttf binary
+*.png binary
