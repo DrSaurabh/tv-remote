@@ -22,11 +22,11 @@ import java.io.File
 /** The app with a simulated TV on this computer's own addresses. */
 class TestApp : RemoteApp() {
     override fun rule(wifi: Wifi) = object : AddressRule {
-        override fun allows(ip: String) = ip == "127.0.0.2"
-        override fun allowsWake(ip: String) = ip == "127.0.0.2"
+        override fun allows(ip: String) = ip in TVS
+        override fun allowsWake(ip: String) = ip in TVS
     }
     override val ports get() = tv.ports.let { Ports(it[0], it[1], it[2], it[3]) }
-    override fun clock() = System.nanoTime() / 1_000_000
+    override fun clock() = System.nanoTime() / 1_000_000 + later
     override fun watchWifi() = wifiIs(null, wifi)
     fun changeWifi(now: Wifi?) = wifiIs(null, now)
 
@@ -38,6 +38,9 @@ class TestApp : RemoteApp() {
     }
 
     companion object {
+        private val TVS = setOf("127.0.0.2", "127.0.0.3")
+        /** Milliseconds that the clock is ahead: time that a test does not wait for. */
+        @Volatile var later = 0L
         lateinit var tv: FakeTv
         var startPairing: Pairing? = null
         var wifi: Wifi? = Wifi("127.0.0.1", 24)
@@ -81,7 +84,18 @@ class Bench(private val controller: ActivityController<MainActivity> = Robolectr
         if (holdMs > 0) shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(holdMs))
         send(MotionEvent.ACTION_UP); idle()
     }
-    fun press(name: String) = touch(knob(name))
+    /** After a pause, so that it is never the second tap of a double tap. */
+    fun press(name: String) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); touch(knob(name)) }
+    /** Two or more taps at one place, 150 ms apart. */
+    fun doubleTap(name: String, taps: Int = 2) {
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700)); val at = middle(knob(name))
+        repeat(taps) {
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) activity.dispatchTouchEvent(MotionEvent.obtain(down, down, action, at.first, at.second, 0))
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150)); Thread.sleep(150)
+        }
+        idle()
+    }
 
     fun middle(view: View): Pair<Float, Float> {
         val points = floatArrayOf(view.width / 2f, view.height / 2f)

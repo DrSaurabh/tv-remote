@@ -75,53 +75,62 @@ class SetupScreen(context: Context, find: () -> Unit, test: () -> Unit, send: ()
 
 /** First start, and "Find the TV again": looks for the TV and pairs with it. */
 @SuppressLint("ViewConstructor")
-class FindScreen(context: Context, private val engine: Engine, private val first: Boolean, private val send: () -> Unit, private val leave: () -> Unit) : Sheet(context) {
+class FindScreen(context: Context, private val engine: Engine, private val journal: Journal, private val first: Boolean, private val send: () -> Unit, private val leave: () -> Unit) : Sheet(context) {
     private var live = true
 
     init { if (first) start() else find() }
 
-    private fun page(words: String, vararg buttons: Pair<String, () -> Unit>) {
+    /** [name] goes into the log; what is on the screen may hold a TV's name and does not. */
+    private fun page(name: String, words: String, vararg buttons: Pair<String, () -> Unit>) {
+        journal.note("find", "page" to name)
         clear()
         put(Words(context, if (first) "TV Remote" else "Find the TV", 56f, true, spacing = 1.1f), 40, 40, 720, 62)
         put(Panel(context, Ink.CARD, 28f), 40, 134, 720, 310)
         put(Words(context, words, 34f), 68, 162, 664, 260)
-        buttons.forEachIndexed { i, (name, act) ->
-            put(Knob(context, name, if (name.length > 26) PLAIN else STRONG) { act() }, 40, 476 + i * 124, 720, 108)
+        buttons.forEachIndexed { i, (label, act) ->
+            put(Knob(context, label, if (label.length > 26) PLAIN else STRONG) { act() }, 40, 476 + i * 124, 720, 108)
         }
         if (first) put(Knob(context, "Send the log", Look(Ink.CARD, Ink.BLACK, 30f)) { send() }, 40, 1152, 720, 88)
         else put(Knob(context, "Back to Setup", MAIN) { leave() }, 40, 1120, 720, 120)
     }
 
-    private fun start() = page("Turn the TV on, with its own remote if need be. Then press Find the TV.", "Find the TV" to ::find)
+    private fun start() = page("start", "Turn the TV on, with its own remote if need be. Then press Find the TV.", "Find the TV" to ::find)
 
     private fun find() {
-        page("Looking for the TV...")
+        page("looking", "Looking for the TV...")
         engine.find(this) { result -> onMain.post { if (live) found(result) } }
     }
 
     private fun found(result: FindResult) = when (result) {
-        FindResult.NoWifi -> page("Turn on the Wi-Fi on this device, then try again.", "Try again" to ::find)
-        FindResult.StillPaired -> page("The TV is connected.", "Done" to leave)
-        is FindResult.Changed -> page("The TV has changed since it was set up. This is normal after a TV update or reset. " +
+        FindResult.NoWifi -> page("no Wi-Fi", "Turn on the Wi-Fi on this device, then try again.", "Try again" to ::find)
+        FindResult.StillPaired -> page("still paired", "The TV is connected.", "Done" to leave)
+        is FindResult.Changed -> page("changed", "The TV has changed since it was set up. This is normal after a TV update or reset. " +
             "Press Set up again, then choose Allow on the TV.", "Set up again" to { pair(result.tv) })
         is FindResult.Tvs -> when {
-            result.found.isEmpty() -> page(if (first) "No TV found. Turn the TV on with its own remote, then try again."
+            result.found.isEmpty() -> page("none found", if (first) "No TV found. Turn the TV on with its own remote, then try again."
                 else "The TV did not answer. Turn it on, then try again.", "Try again" to ::find)
             result.found.size == 1 && first -> pair(result.found[0])
-            else -> page(if (first) "Which TV is it?" else "The TV of this app did not answer. Turn it on, then try again. Or choose another TV:",
-                *(listOf("Try again" to ::find) + result.found.take(4).map { it.name.take(40) to { pair(it) } }).toTypedArray())
+            else -> page("which", if (first) "Which TV is it?" else "The TV of this app did not answer. Turn it on, then try again. Or choose another TV:",
+                *(listOf("Try again" to ::find) + result.found.take(4).map { it.name.take(40) to { choose(it, result) } }).toTypedArray())
         }
     }
 
+    /** On first start a choice is enough. Later it would replace the TV that the app knows, so it is asked once more. */
+    private fun choose(tv: TvDetails, from: FindResult) {
+        if (first) return pair(tv)
+        page("another, sure?", "Use \"${tv.name.take(40)}\" from now on? The app then forgets the TV it has worked with until now.",
+            "Yes, use this TV" to { pair(tv) }, "No, keep the old one" to { found(from) })
+    }
+
     private fun pair(tv: TvDetails) {
-        page("Now choose Allow on the TV.")
+        page("choose Allow", "Now choose Allow on the TV.")
         engine.pair(tv, this) { result -> onMain.post {
             if (live) when (result) {
-                PairingResult.DONE -> if (first) leave() else page("The TV is connected.", "Done" to leave)
-                PairingResult.REFUSED -> page("The TV said no. Try again, and choose Allow on the TV. If the TV does not ask, look for " +
-                    "Device Connection Manager in the TV's settings and allow this device there.", "Try again" to { pair(tv) })
-                PairingResult.NOBODY_CHOSE -> page("Nobody chose Allow on the TV. Try again.", "Try again" to { pair(tv) })
-                PairingResult.FAILED -> page("That did not work. Check that the TV is on, then try again.", "Try again" to ::find)
+                PairingResult.DONE -> if (first) leave() else page("paired", "The TV is connected.", "Done" to leave)
+                PairingResult.REFUSED -> page("refused", "The TV said no. Try again, and choose Allow on the TV. If the TV does not ask, look for " +
+                    "Device Connection Manager in the TV's settings and allow this device there.", "Try again" to { pair(tv) }, "Look for the TV again" to ::find)
+                PairingResult.NOBODY_CHOSE -> page("nobody chose", "Nobody chose Allow on the TV. Try again.", "Try again" to { pair(tv) }, "Look for the TV again" to ::find)
+                PairingResult.FAILED -> page("failed", "That did not work. Check that the TV is on, then try again.", "Try again" to ::find)
             }
         } }
     }

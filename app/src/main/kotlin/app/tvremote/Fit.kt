@@ -44,6 +44,9 @@ object Type {
         else regular ?: context.resources.getFont(R.font.atkinson_regular).also { regular = it }
 }
 
+/** Told when what stands under the finger has changed. */
+interface Turning { fun turned() }
+
 /**
  * A sheet of 800 by 1280 units, scaled as a whole to the largest size that fits, and centred.
  * One unit is one pixel inside, so the device's font size and display size change nothing.
@@ -59,7 +62,8 @@ open class Sheet(context: Context) : ViewGroup(context) {
         return view
     }
     fun <T : View> put(view: T, x: Int, y: Int, w: Int, h: Int): T = put(view, x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble())
-    fun clear() = inner.removeAllViews()
+    /** Takes everything away, for the next page of the same screen. */
+    fun clear() { inner.removeAllViews(); (context as? Turning)?.turned() }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
@@ -238,6 +242,7 @@ class Knob(context: Context, words: String, private val look: Look, sign: Sign? 
         ink.typeface = Type.of(context, true)
         ink.textSize = look.size
         ink.style = Paint.Style.FILL
+        val words = fitting(w - 16)
         val textWide = if (words.isEmpty() || (sign != null && look.gap == 0f)) 0f else ink.measureText(words)
         val metrics = ink.fontMetrics
         val textMiddle = -(metrics.ascent + metrics.descent) / 2
@@ -254,6 +259,15 @@ class Knob(context: Context, words: String, private val look: Look, sign: Sign? 
             sign(canvas, sign, left, (h - look.signSize) / 2)
             canvas.drawText(words, left + look.signSize + look.gap, h / 2 + textMiddle, ink)
         }
+    }
+
+    /** For the tests. */
+    val fits: Boolean get() { ink.typeface = Type.of(context, true); ink.textSize = look.size; return sign != null || ink.measureText(words) <= width - 16 }
+
+    /** Our own words always fit. A TV's name may not: then it is cut short, never drawn over the edge. */
+    private fun fitting(room: Float): String {
+        if (ink.measureText(words) <= room) return words
+        return words.take(ink.breakText(words, true, room - ink.measureText("..."), null)).trimEnd() + "..."
     }
 
     private fun sign(canvas: Canvas, sign: Sign, x: Float, y: Float) {
