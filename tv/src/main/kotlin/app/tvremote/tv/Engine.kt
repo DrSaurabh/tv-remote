@@ -240,6 +240,7 @@ class Engine(
     /** The page [who] of Setup was closed. What it was doing ends without an answer, and the old pairing stays. */
     fun leaveSetup(who: Any = this) = loop.post {
         if (who !== setupOwner) return@post                     // another page has begun something since
+        setupOwner = null
         endSetup?.invoke() ?: return@post
         journal.note("setup", "step" to "left")
         dropWaiting("Setup was closed")
@@ -249,8 +250,8 @@ class Engine(
 
     /** Looks for the TV: the known one first, else every one that answers. */
     fun find(who: Any = this, done: (FindResult) -> Unit) = loop.post {
-        setupOwner = who
         val here = wifi ?: return@post done(FindResult.NoWifi)
+        setupOwner = who
         journal.note("setup", "step" to "find")
         change?.let { finish(it, "Setup took over") }
         endSetup?.invoke()
@@ -258,6 +259,7 @@ class Engine(
         var left = false
         endSetup = { left = true; setupBusy = false; endSetup = null }
         hangUp("Setup is looking for the TV")
+        refresh()
         link.search(listOfNotNull(here.address, pairing?.ip)) { found ->
             if (left) return@search
             val known = pairing
@@ -282,8 +284,8 @@ class Engine(
 
     /** Asks the TV to allow this device. The old pairing is replaced only when the TV says yes. */
     fun pair(tv: TvDetails, who: Any = this, done: (PairingResult) -> Unit) = loop.post {
-        setupOwner = who
         val here = wifi ?: return@post done(PairingResult.FAILED)
+        setupOwner = who
         journal.note("setup", "step" to "pair", "ip" to tv.ip, "model" to tv.model)
         redactor.addIdentifier(tv.duid)
         change?.let { finish(it, "Setup took over") }

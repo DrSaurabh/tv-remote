@@ -190,7 +190,7 @@ class EngineTest {
             val h = home { state = was }.open(wait); h.engine.pressPower(Engine.Want.OFF); h.run(70_000)
             assertEquals(was, h.tv.state); assertEquals(0, h.powerKeys); assertFalse(h.view.powerResting); assertEquals(Message.TV_IS_OFF, h.line)
         }
-        val on = home { state = State.SILENT }.open(12_000).power().run(20_000); assertEquals(State.ON, on.tv.state)
+        val on = home { state = State.SILENT }.open(12_000).power().run(9000); assertEquals(State.ON, on.tv.state)
         on.engine.pressPower(Engine.Want.OFF); on.run(5000); assertEquals("also just after it came on", 1, on.powerKeys)
         on.engine.pressPower(Engine.Want.OFF); on.run(30_000); assertEquals(1, on.powerKeys); assertFalse(on.tv.state == State.ON)
     }

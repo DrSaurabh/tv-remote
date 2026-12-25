@@ -3,8 +3,10 @@
 set -euo pipefail
 adb shell wm size "$SIZE"
 adb shell wm density "$DENSITY"
-sleep 5
-adb shell settings put system font_scale 1.3
+# A new Android restarts parts of itself after this. Wait until it answers again.
+sleep 10
+for _ in $(seq 60); do adb shell settings put system font_scale 1.3 && break; sleep 3; done
+[ "$(adb shell settings get system font_scale | tr -d '\r')" = 1.3 ]
 ./gradlew --no-daemon :app:connectedDebugAndroidTest && exit
 echo "What failed:"
 find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} + | head -c 20000 || true

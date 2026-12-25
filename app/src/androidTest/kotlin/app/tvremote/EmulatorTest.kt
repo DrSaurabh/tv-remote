@@ -86,7 +86,12 @@ class EmulatorTest {
         }
         val down = SystemClock.uptimeMillis()
         fun send(action: Int) = device.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, place.first, place.second, 0))
-        send(MotionEvent.ACTION_DOWN); SystemClock.sleep(holdMs); send(MotionEvent.ACTION_UP)
+        try { send(MotionEvent.ACTION_DOWN) } catch (error: IllegalArgumentException) {
+            val own = activity.window.decorView; val at = IntArray(2).also(own::getLocationOnScreen)
+            val windows = String(shell("dumpsys input")).lines().dropWhile { "Windows:" !in it }.filter { "name=" in it || "frame=" in it }.take(24)
+            throw AssertionError("The touch at $place met another window. The app says it is at ${at.toList()}, ${own.width}x${own.height}, on $screenSize\n" + windows.joinToString("\n") { it.take(330) }, error)
+        }
+        SystemClock.sleep(holdMs); send(MotionEvent.ACTION_UP)
         device.waitForIdleSync()
     }
     private fun press(name: String) { touch { it is Knob && it.contentDescription == name && it.isEnabled }; SystemClock.sleep(350) }
