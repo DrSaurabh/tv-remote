@@ -7,8 +7,10 @@ work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
 made="$(bash "$here/make_signing_key.sh" "$work/key" | tail -1)"
-[ "$(find "$work/key" -type f | wc -l)" = 3 ] || fail "the key's folder does not hold just its three files"
+[ "$(find "$work/key" -type f | wc -l)" = 4 ] || fail "the key's folder does not hold just its four files"
 bash "$here/make_signing_key.sh" "$work/key" 2> /dev/null && fail "a second key was made over the first"
+cp -r "$work/key" "$work/fewer"; rm "$work/fewer/key-base64.txt"
+said="$(bash "$here/make_signing_key.sh" "$work/fewer" 2>&1 || true)"; [[ "$said" == *"Keep it"* ]] || fail "a key without its text is not called a key"
 mkdir "$work/broken"; printf '#!/bin/sh\n[ "$1" = req ] && { echo no >&2; exit 1; }\nexec %s "$@"\n' "$(command -v openssl)" > "$work/broken/openssl"; chmod +x "$work/broken/openssl"
 PATH="$work/broken:$PATH" bash "$here/make_signing_key.sh" "$work/half" > /dev/null 2>&1 && fail "a failed key passed for a key"
 [ ! -e "$work/half" ] || fail "half a key was left behind"

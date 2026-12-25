@@ -3,6 +3,7 @@ import base64
 import hashlib
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -45,8 +46,15 @@ class Shapes(unittest.TestCase):
                 self.assertTrue(self.found(text), text)
                 self.assertTrue(self.found("KEY_BASE64=" + text), text)
 
+    def test_a_long_line_does_not_hold_it_up(self):
+        before = time.monotonic()
+        self.found("/home/runner/work" * 2000 + "+1 " + "aB3/" * 20000)
+        self.assertLess(time.monotonic() - before, 5)
+
     def test_paths_pass(self):
-        for text in ("app/src/main/kotlin/app/tvremote/tv/SetupScreens.kt", "/usr/local/lib/android/sdk/platform-tools/adb", "app/build/outputs/apk/release/app-release-unsigned.apk"):
+        for text in ("app/src/main/kotlin/app/tvremote/tv/SetupScreens.kt", "/usr/local/lib/android/sdk/platform-tools/adb", "app/build/outputs/apk/release/app-release-unsigned.apk",
+                     "app/build/intermediates/apk/androidTest/debug/x86_64/output", "app/build/outputs/androidTest-results/connected/debug/2560x1600",
+                     "/home/runner/work/tv-remote/tv-remote/app/build/outputs/connected_android_test_additional_output/debugAndroidTest/connected/20261225"):
             self.assertEqual([], self.found(text), text)
 
     def test_invented_and_public_values_pass(self):

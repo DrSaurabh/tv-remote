@@ -271,8 +271,9 @@ class WholeAppTest : WithTv() {
         send(android.view.MotionEvent.ACTION_DOWN); looper.idleFor(java.time.Duration.ofMillis(1900)); Thread.sleep(100); b.idle(); assertNull(b.line)
         looper.idleFor(java.time.Duration.ofMillis(200)); b.waitFor("the hint") { b.line == "Keep holding for Setup" }
         send(android.view.MotionEvent.ACTION_UP); b.waitFor("nothing again") { b.line == null }; assertTrue(b.shows("Netflix"))
-        send(android.view.MotionEvent.ACTION_DOWN); send(android.view.MotionEvent.ACTION_CANCEL)
-        looper.idleFor(java.time.Duration.ofSeconds(6)); assertTrue("Android took the finger away", b.shows("Netflix"))
+        fun later(action: Int) = b.activity.dispatchTouchEvent(android.view.MotionEvent.obtain(9000, 9000, action, at.first, at.second, 0))
+        later(android.view.MotionEvent.ACTION_DOWN); looper.idleFor(java.time.Duration.ofMillis(2100)); b.waitFor("the hint again") { b.line == "Keep holding for Setup" }
+        later(android.view.MotionEvent.ACTION_CANCEL); looper.idleFor(java.time.Duration.ofSeconds(6)); assertTrue("Android took the finger away", b.shows("Netflix"))
     }
 
     @Test fun `the pop-up hides the remote from a screen reader, and the sheet keeps clear of Android's bars`() {
@@ -412,7 +413,8 @@ class LookTest : WithTv() {
     @Test fun `words that change are drawn anew`() {
         val words = Words(org.robolectric.RuntimeEnvironment.getApplication(), "Connected.", 28f).apply { layout(0, 0, 400, 60) }
         fun drawn() = android.graphics.Bitmap.createBitmap(400, 60, android.graphics.Bitmap.Config.ARGB_8888).also { words.draw(android.graphics.Canvas(it)) }
-        val before = drawn(); assertTrue(before.sameAs(drawn())); words.text = "No answer yet."; assertFalse(before.sameAs(drawn()))
+        val before = drawn(); assertTrue(before.sameAs(drawn())); shadowOf(words).clearWasInvalidated()
+        words.text = "No answer yet."; assertTrue(shadowOf(words).wasInvalidated()); assertFalse(before.sameAs(drawn()))
     }
 
     @Test fun `a pressed button and a resting one look different`() {

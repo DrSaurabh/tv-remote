@@ -34,7 +34,7 @@ To hold a finger on the empty space beside "TV on / off" for five seconds opens 
 
 ## Signing it
 
-The workflow "Sign" is started by hand and works on `main` only. It takes the key from the secrets `KEY_BASE64` and `KEY_PASSWORD` of an environment named `signing`, which only `main` may use. `tools/make_signing_key.sh` makes such a key. Every version has to be signed with the same one, or Android refuses the update.
+The workflow "Sign" is started by hand and works on `main` only. It takes the key from the secrets `KEY_BASE64` and `KEY_PASSWORD` of an environment named `signing`, which only `main` may use and which should ask its owner first (a required reviewer). `tools/make_signing_key.sh` makes such a key. Every version has to be signed with the same one, or Android refuses the update.
 
 ## Credits
 

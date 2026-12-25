@@ -53,8 +53,15 @@ RULES = [
     ("a long secret-looking string", re.compile(r"(?<![\w+/=-])(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[A-Za-z0-9+/_=-]{40,}(?![\w+/=-])|(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")),
 ]
 NOREPLY = re.compile(r"^(?:\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com$|^noreply@github\.com$|^noreply@anthropic\.com$")
-# A path is made of words, each with a few digits at most. A key as text has slashes too, but no words between them.
-PATH = re.compile(r"[/=]?(?:[A-Za-z_.-]{0,40}\d{0,4}[a-z_.-]{0,20}/){2,}[A-Za-z_.-]{0,40}\d{0,4}[a-z_.-]{0,20}")
+# A path is made of words and numbers. A key as text has slashes too, but its letters, capitals and digits change places all the time.
+WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+|\d+")
+
+
+def is_path(value):
+    words = WORD.findall(value)
+    return value.count("/") > 1 and "+" not in value and sum(map(len, words)) >= 3 * len(words)
+
+
 # A web address with a long path is no secret.
 URL = re.compile(r"https?://[^\s\"'<>)]+")
 
@@ -72,7 +79,7 @@ def look(text, where, found):
                 value = hit.group()
                 if value in ALLOWED or (what == "an e-mail address" and NOREPLY.match(value)):
                     continue
-                if what.startswith("a long") and (PATH.fullmatch(value) or re.fullmatch(r"[a-z-]+", value)):
+                if what.startswith("a long") and (is_path(value) or re.fullmatch(r"[a-z-]+", value)):
                     continue
                 found.append(f"{where}:{number}: looks like {what} (starts with {value[:3]!r}, {len(value)} characters)")
 
