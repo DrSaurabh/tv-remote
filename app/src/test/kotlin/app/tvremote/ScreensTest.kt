@@ -184,7 +184,7 @@ class WholeAppTest : WithTv() {
             val b = paired(); tv.power = FakeTv.Power.OFF; tv.cutConnections()
             b.touch(b.all().first { it is MessageLine }, 5000); b.press("Find the TV again")
             b.waitFor("the choice", 25_000) { b.shows("Or choose another TV") }
-            b.press("The other TV"); assertTrue(b.shows("Use \"The other TV\" from now on?")); assertEquals(0, other.connections)
+            b.doubleTap("The other TV"); assertTrue(b.shows("Use \"The other TV\" from now on?")); assertEquals(0, other.connections)
             b.press("No, keep the old one"); assertTrue(b.shows("Or choose another TV")); assertEquals(tv.duid, FileStore(b.app, b.app.journal).pairing?.duid)
             b.press("The other TV"); b.press("Yes, use this TV"); b.waitFor("the new TV") { b.shows("The TV is connected.") }
             assertEquals(other.duid, FileStore(b.app, b.app.journal).pairing?.duid)
@@ -196,7 +196,10 @@ class WholeAppTest : WithTv() {
         b.doubleTap("More apps"); assertTrue(b.shows("Prime Video")); Thread.sleep(300); assertEquals(0, tv.launched.size)
         b.doubleTap("Prime Video"); b.waitFor("Prime Video") { tv.launched.size == 1 }; assertFalse("the pop-up stays closed", b.shows("ZEE5"))
         b.press("More apps"); b.doubleTap("ZEE5"); b.waitFor("ZEE5") { tv.launched.size == 2 }; Thread.sleep(300); assertEquals(0, tv.keys.size)
-        b.touch(b.all().first { it is MessageLine }, 5000); b.doubleTap("Back to the remote"); assertTrue(b.shows("Netflix")); assertFalse(b.activity.isFinishing)
+        b.touch(b.all().first { it is MessageLine }, 5000); b.doubleTap("Back to the remote", 5); assertTrue(b.shows("Netflix")); assertFalse(b.activity.isFinishing)
+        val looper = shadowOf(android.os.Looper.getMainLooper())
+        b.press("More apps"); looper.idleFor(java.time.Duration.ofSeconds(5)); b.activity.onBackPressed(); b.idle(); looper.idleFor(java.time.Duration.ofMillis(300))
+        b.touch(b.knob("More apps")); assertTrue("a new press at the same place counts", b.shows("Prime Video")); b.press("Back to the remote")
         b.doubleTap("Up"); b.waitFor("an ordinary double tap still counts twice") { tv.keys.count { it == "KEY_UP" } == 2 }
     }
 

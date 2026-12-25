@@ -378,6 +378,34 @@ class EngineTest {
         assertEquals(Message.SETUP_NEEDED, never.line)
     }
 
+    @Test fun `a TV that refuses while it stands in standby is not given up during the turn-on`() {
+        val h = home { state = State.STANDBY; heedsWake = false; verdict = LinkEvent.Refused }.open(3000); val before = h.link.opened
+        h.power().run(25_000); assertNotEquals(Message.SETUP_NEEDED, h.line); assertTrue("${h.link.opened - before} connections", h.link.opened - before in 2..5)
+        h.tv.verdict = LinkEvent.Allowed("sim", SimTv.PRINT); h.tv.turnOnByHand(); h.run(12_000); assertTrue(h.view.connected)
+    }
+
+    @Test fun `power pressed while a refusing TV's lost connection comes back ends in Setup is needed`() {
+        val h = home().open(); h.tv.verdict = LinkEvent.Refused; h.tv.lines.toList().forEach { it.lose() }; h.run(300); val before = h.link.opened
+        h.power().run(6000); assertEquals(Message.SETUP_NEEDED, h.line); assertTrue(h.link.opened - before <= 4)
+        val woken = home { state = State.SILENT }.open(12_000); woken.tv.verdict = LinkEvent.Refused; woken.tv.turnOnByHand(); woken.run(20_000)
+        val then = woken.link.opened; woken.power().run(6000)
+        assertEquals(Message.SETUP_NEEDED, woken.line); assertTrue("${woken.link.opened - then} connections", woken.link.opened - then <= 4)
+    }
+
+    @Test fun `a press on power at a TV that refuses this device ends in Setup is needed`() {
+        for (wait in listOf(300L, 1000L, 1900L)) {
+            val h = home { verdict = LinkEvent.Refused }.open(wait).power().run(5000)
+            assertEquals("$wait", Message.SETUP_NEEDED, h.line); assertTrue("${h.link.opened} connections", h.link.opened <= 4); assertEquals(0, h.powerKeys)
+        }
+    }
+
+    @Test fun `one lost answer, or a press on power, does not hide the question on the TV`() {
+        var lose = 1; val h = home { verdict = null }; h.link.losesAnswers = { lose-- > 0 }; h.open(13_000)
+        assertEquals(Message.CHOOSE_ALLOW, h.line); assertEquals(1, h.link.opened)
+        h.power(); var t = 0; while (h.line != Message.CHOOSE_ALLOW || t == 0) { h.run(500); t += 500; assertTrue("not asked again after $t ms", t < 25_000) }
+        assertTrue("${h.link.opened} connections", h.link.opened <= 2)
+    }
+
     @Test fun `after a turn-on that failed the TV is soon found at a new address`() {
         val h = home { state = State.SILENT; heedsWake = false }.open(12_000).power().run(65_000); assertEquals(Message.DID_NOT_TURN_ON, h.line)
         h.tv.ip = "192.0.2.77"; h.tv.turnOnByHand(); h.run(60_000)
@@ -387,11 +415,17 @@ class EngineTest {
     @Test fun `a TV that goes off forgets that something was paused`() {
         val h = home().open(); h.engine.press(Key.PAUSE); h.run(500); assertTrue(h.view.showPlay)
         h.power().run(20_000); assertFalse(h.view.showPlay)
+        val away = home().open(); away.engine.press(Key.PAUSE); away.run(500); away.engine.toBack(); away.tv.turnOffByHand(); away.run(60_000)
+        away.engine.toFront(); away.run(100); away.power().run(20_000); assertTrue(away.view.connected); assertFalse(away.view.showPlay)
     }
 
     @Test fun `a volume press that ends the silence is seen at once`() {
         val h = home().open(); h.engine.press(Key.MUTE); h.run(3000); assertTrue(h.view.muted)
         h.run(3000); h.engine.press(Key.VOLUME_UP); h.tv.muted = false; h.run(900); assertFalse(h.view.muted); assertEquals(Message.VOLUME_UP, h.line)
+        for (moment in 0L..5000L step 100) {
+            val p = home().open(); p.engine.press(Key.MUTE); p.run(3000 + moment); p.engine.press(Key.VOLUME_UP); p.run(300); p.tv.muted = false; p.run(600)
+            assertFalse("$moment ms", p.view.muted)
+        }
         for (gap in listOf(100L, 400L, 650L, 690L)) {
             val m = home().open(); m.engine.press(Key.VOLUME_UP); m.run(gap); m.engine.press(Key.MUTE); m.run(2500)
             assertEquals("$gap ms after a volume press", Message.SOUND_OFF, m.line)
@@ -444,6 +478,9 @@ class EngineTest {
         h.engine.pair(TvDetails(other.ip, other.duid, "SIM", "Other", "02:00:00:00:00:01", true)) { }; h.run(4000)
         assertTrue(h.view.connected); assertNull("it was not off", h.line)
         h.power().run(3000); assertEquals("so a press turns it off", listOf("KEY_POWER"), other.keys)
+        val late = home { state = State.SILENT; heedsWake = false }.open(12_000).power().run(45_000); val next = SimTv(late.loop, "192.0.2.20", "uuid:another-tv"); late.link.tvs.add(next)
+        late.engine.pair(TvDetails(next.ip, next.duid, "SIM", "Other", "02:00:00:00:00:01", true)) { }; late.run(4000); late.engine.toBack(); late.run(500); late.engine.toFront(); late.run(3000)
+        assertNull("nothing is left of the old TV's turn-on", late.line)
     }
 
     @Test fun `the hint for Setup shows over any message and gives it back`() {

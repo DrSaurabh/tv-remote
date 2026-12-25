@@ -60,6 +60,7 @@ class Engine(
     private var unauthorized = 0
     private var waitForPress = false            // after an unanswered question: no attempt by itself
     private var lastAnswerAt: Long? = null
+    private var refusedAt = Long.MIN_VALUE / 2
     private var wokeAt = Long.MIN_VALUE / 2     // when it was last seen to come out of silence or standby
     private var heardSinceFront = false
     private var asking = false                  // the TV is probably showing its question
@@ -328,7 +329,7 @@ class Engine(
         redactor.addSecret(new.token)
         redactor.addIdentifier(new.duid)
         redactor.addMac(new.mac)
-        if (new.duid != pairing?.duid) { expectOff = false; justOnUntil = 0; showPlay = false; muted = false }
+        if (new.duid != pairing?.duid) { expectOff = false; justOnUntil = 0; showPlay = false; muted = false; store.change = null; wokeAt = Long.MIN_VALUE / 2 }
         pairing = new
         store.pairing = new
         refusal = null
@@ -405,8 +406,12 @@ class Engine(
             LinkEvent.Refused -> {
                 hangUp("refused")
                 // A TV that has just woken may refuse at first. It is believed when it goes on refusing.
-                val starting = now - wokeAt < SLOW_START
-                if (++unauthorized >= 2 && !starting) refuse(Refusal.TOKEN) else loop.after(if (starting) 5000 else 2000) { tryNow() }
+                val starting = now - wokeAt < SLOW_START && change?.way != Way.OFF
+                refusedAt = now
+                if (++unauthorized >= 2 && !starting) refuse(Refusal.TOKEN) else {
+                    retry?.cancel()
+                    retry = loop.after(if (starting) REFUSED_PACE else 2000) { tryNow() }
+                }
             }
             LinkEvent.OtherCertificate -> { hangUp("another certificate"); refuse(Refusal.CERTIFICATE) }
             LinkEvent.NobodyChose -> {
@@ -504,7 +509,8 @@ class Engine(
     /** The known TV answered. */
     private fun heard(tv: TvDetails) {
         val now = loop.now()
-        if (silentSince != null || !tv.on || expectOff || change != null) wokeAt = now
+        val silent = silentSince                    // one lost answer is not a TV that woke
+        if ((silent != null && now - silent >= PATIENCE) || !tv.on || expectOff || change?.way == Way.ON) wokeAt = now
         if (misses > 0) { searches = 0; failures = 0 }              // it was gone and is back: a fresh start
         lastAnswerAt = now
         heardSinceFront = true
@@ -543,7 +549,7 @@ class Engine(
     private fun poll(mine: Int) {
         if (mine != visit || line != Line.UP) return
         check(mine)
-        if (change == null && loop.now() >= mutePressUntil) readMute(++muteRound, null)
+        if (change == null && loop.now() >= mutePressUntil) readMute(muteRound, null)
         loop.after(POLL) { if (mine == visit) failures = 0; poll(mine) }    // a connection that lasts ends the growing pauses
     }
 
@@ -726,6 +732,7 @@ class Engine(
         c.way = Way.ON
         c.limit = loop.now() + ON_LIMIT
         expectOff = true
+        showPlay = false
         hangUp("turning on")
         journal.note("power", "turning" to "on")
         saveChange(c)
@@ -803,11 +810,12 @@ class Engine(
     /** The TV answers, but is not on. It gets the power key only if it stays so, without a silence, for 10 seconds. */
     private fun standby(c: Change, asked: Long) {
         val now = loop.now()
+        wokeAt = now
         if (!c.answered) { c.answered = true; c.limit = c.startedAt + ON_LIMIT_ANSWERED; saveChange(c) }
         val since = c.standbySince ?: asked.also { c.standbySince = asked }
         if (c.keySent || refusal != null || now - since < STANDBY_LASTS) return
         when {
-            line == Line.DOWN -> { journal.note("power", "standby" to "lasts, opening the connection"); c.opened = true; openLine() }
+            line == Line.DOWN -> if (now - refusedAt >= REFUSED_PACE) { journal.note("power", "standby" to "lasts, opening the connection"); c.opened = true; openLine() }
             line == Line.UP && now - upAt >= SETTLE && now - asked <= FRESH -> sendPower(c)
         }
     }
@@ -944,6 +952,7 @@ class Engine(
         const val VERDICT_WAIT = 8000L
         const val ALLOW_WAIT = 40_000L
         const val SLOW_START = 30_000L
+        const val REFUSED_PACE = 5000L
         const val JUST_ON = 10_000L
         const val REMEMBER_TURN_ON = 90_000L
         const val FRESH = 2000L

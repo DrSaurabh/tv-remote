@@ -73,16 +73,20 @@ class MainActivity : Activity(), Turning {
 
     private var turnedAt = Long.MIN_VALUE / 2
     private var lastTap = 0f to 0f
+    private var lastTapAt = Long.MIN_VALUE / 2
+    private var burstAt = Long.MIN_VALUE / 2      // the first of several quick taps at one place
     private var swallowing = false
 
     override fun turned() { turnedAt = SystemClock.uptimeMillis() }
 
-    /** The second tap of a double tap must not press what has just appeared in the same place. */
+    /** Quick taps at one place are meant for what stood there at the first: they do not press what has appeared since. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val near = SAME_PLACE * resources.displayMetrics.density
-            swallowing = event.eventTime - turnedAt < DOUBLE_TAP && abs(event.x - lastTap.first) < near && abs(event.y - lastTap.second) < near
-            lastTap = event.x to event.y
+            val again = event.eventTime - lastTapAt < DOUBLE_TAP && abs(event.x - lastTap.first) < near && abs(event.y - lastTap.second) < near
+            if (!again) burstAt = event.eventTime
+            swallowing = again && turnedAt >= burstAt
+            lastTap = event.x to event.y; lastTapAt = event.eventTime
         }
         return swallowing || super.dispatchTouchEvent(event)
     }
