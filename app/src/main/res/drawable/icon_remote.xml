@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain large remote control. The middle 72 of the 108 units are sure to be seen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#111111" android:pathData="M45,21h18a7,7 0 0 1 7,7v52a7,7 0 0 1 -7,7h-18a7,7 0 0 1 -7,-7v-52a7,7 0 0 1 7,-7z" />
+    <path android:fillColor="#E0262D" android:pathData="M54,27.5a4.5,4.5 0 1 1 0,9a4.5,4.5 0 1 1 0,-9z" />
+    <path android:fillColor="#EDF1EF" android:pathData="M54,41a10,10 0 1 1 0,20a10,10 0 1 1 0,-20z" />
+    <path android:fillColor="#111111" android:pathData="M54,47a4,4 0 1 1 0,8a4,4 0 1 1 0,-8z" />
+    <path android:fillColor="#FFD23F" android:pathData="M44.5,66h7v5h-7zM56.5,66h7v5h-7zM44.5,75h7v5h-7zM56.5,75h7v5h-7z" />
+</vector>
