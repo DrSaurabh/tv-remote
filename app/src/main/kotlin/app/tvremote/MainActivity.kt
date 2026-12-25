@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var screen: View? = null
     private var popup: View? = null
+    private var leftAt: Long? = null
     private val main = Handler(Looper.getMainLooper())
     private val letSleep = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
@@ -31,8 +32,15 @@ class MainActivity : Activity() {
         onUserInteraction()
     }
 
-    override fun onStart() { super.onStart(); app.cameToFront(this) }
-    override fun onStop() { app.wentBack(this); super.onStop() }
+    override fun onStart() {
+        super.onStart()
+        // Whoever comes back after a while finds the remote, not a page of Setup that somebody left open.
+        val away = leftAt?.let { app.clock() - it } ?: 0
+        if (away >= FORGET_SETUP && app.shown?.paired == true && screen != null && screen !is MainScreen) remote()
+        app.cameToFront(this)
+    }
+
+    override fun onStop() { leftAt = app.clock(); app.wentBack(this); super.onStop() }
 
     override fun onDestroy() {
         main.removeCallbacks(letSleep)
@@ -133,5 +141,8 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private companion object { const val SCREEN_ON = 10 * 60 * 1000L }
+    private companion object {
+        const val SCREEN_ON = 10 * 60 * 1000L
+        const val FORGET_SETUP = 10 * 60 * 1000L
+    }
 }

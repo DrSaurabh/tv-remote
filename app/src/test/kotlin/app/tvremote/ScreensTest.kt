@@ -27,8 +27,11 @@ abstract class WithTv {
     protected val tv = FakeTv()
     protected lateinit var bench: Bench
 
-    @Before fun setTv() { TestApp.tv = tv; TestApp.startPairing = null; TestApp.wifi = Wifi("127.0.0.1", 24) }
+    @Before fun setTv() { TestApp.tv = tv; TestApp.startPairing = null; TestApp.later = 0; TestApp.wifi = Wifi("127.0.0.1", 24) }
     @After fun close() { if (::bench.isInitialized) bench.close(); tv.close() }
+
+    /** Another TV beside the first, on the same ports. */
+    protected fun secondTv() = tv.ports.let { FakeTv("127.0.0.3", detailsPort = it[0], remotePort = it[1], soundPort = it[2], wakePort = it[3]) }.apply { name = "The other TV" }
 
     protected fun paired(): Bench {
         TestApp.startPairing = TestApp.paired(tv)
@@ -167,6 +170,34 @@ class WholeAppTest : WithTv() {
         b.press("It worked"); assertTrue(b.shows("Every button has been tried. 2 worked"))
     }
 
+    @Test fun `first start with two TVs lets the person choose`() {
+        secondTv().use { other ->
+            bench = Bench().start(); val b = bench; b.waitFor("first start") { b.shows("Then press Find the TV") }
+            b.press("Find the TV"); b.waitFor("the question", 20_000) { b.shows("Which TV is it?") }; assertTrue(b.shows(tv.name))
+            b.press("The other TV"); b.waitFor("the remote", 20_000) { b.shows("Netflix") && b.app.shown?.connected == true }
+            assertEquals(0, tv.connections); assertTrue(other.connections > 0)
+        }
+    }
+
+    @Test fun `another TV replaces the known one only after a second question`() {
+        secondTv().use { other ->
+            val b = paired(); tv.power = FakeTv.Power.OFF; tv.cutConnections()
+            b.touch(b.all().first { it is MessageLine }, 5000); b.press("Find the TV again")
+            b.waitFor("the choice", 25_000) { b.shows("Or choose another TV") }
+            b.press("The other TV"); assertTrue(b.shows("Use \"The other TV\" from now on?")); assertEquals(0, other.connections)
+            b.press("No, keep the old one"); assertTrue(b.shows("Or choose another TV")); assertEquals(tv.duid, FileStore(b.app, b.app.journal).pairing?.duid)
+            b.press("The other TV"); b.press("Yes, use this TV"); b.waitFor("the new TV") { b.shows("The TV is connected.") }
+            assertEquals(other.duid, FileStore(b.app, b.app.journal).pairing?.duid)
+        }
+    }
+
+    @Test fun `after ten minutes away the remote is back, not Setup`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button")
+        b.leave(); TestApp.later += 9 * 60_000; b.back(); assertTrue(b.shows("1 of 22"))
+        b.leave(); TestApp.later += 10 * 60_000; b.back(); assertTrue(b.shows("Netflix"))
+        b.waitFor("a connection") { b.app.shown?.connected == true }
+    }
+
     @Test fun `an old window that stops late does not cut off the new one`() {
         val b = paired(); val new = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
         new.setup(); b.idle(); b.leave()
@@ -271,6 +302,7 @@ class LookTest : WithTv() {
             assertTrue("\"${words.text}\" is ${layout.height} high in ${words.height}", layout.height <= words.height + 14)
         }
         for (knob in b.all().filterIsInstance<Knob>()) assertFitsInside(b, knob)
+        inside(b)
     }
 
     private fun assertFitsInside(b: Bench, view: View) {
@@ -293,6 +325,19 @@ class LookTest : WithTv() {
         tv.verdict = FakeTv.Verdict.TIME_OUT; b.press("Try again"); b.waitFor("nobody") { b.shows("Nobody chose") }; fits(b)
         tv.verdict = FakeTv.Verdict.DROP_IN_MID_MESSAGE; b.press("Try again"); b.waitFor("other") { b.shows("That did not work") }; fits(b)
     }
+
+    @Test fun `choosing another TV fits, also with the longest name`() {
+        secondTv().use { other ->
+            other.name = "W".repeat(60)
+            val b = paired(); tv.power = FakeTv.Power.OFF; tv.cutConnections()
+            b.touch(b.all().first { it is MessageLine }, 5000); b.press("Find the TV again")
+            b.waitFor("the choice", 25_000) { b.shows("Or choose another TV") }; b.picture("find-another"); fits(b)
+            b.press("W".repeat(40)); b.picture("find-another-sure"); fits(b)
+        }
+    }
+
+    /** Our own words fit into their buttons whole. Only a TV's name may be cut short. */
+    private fun inside(b: Bench) = b.all().filterIsInstance<Knob>().forEach { assertTrue("${it.contentDescription} is cut short", it.fits || "WWW" in it.contentDescription) }
 
     @Test fun `a changed TV is explained`() {
         val b = paired(); tv.certificate = app.tvremote.faketv.Certificate("another"); tv.cutConnections()

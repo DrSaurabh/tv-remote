@@ -238,6 +238,7 @@ class Knob(context: Context, words: String, private val look: Look, sign: Sign? 
         ink.typeface = Type.of(context, true)
         ink.textSize = look.size
         ink.style = Paint.Style.FILL
+        val words = fitting(w - 16)
         val textWide = if (words.isEmpty() || (sign != null && look.gap == 0f)) 0f else ink.measureText(words)
         val metrics = ink.fontMetrics
         val textMiddle = -(metrics.ascent + metrics.descent) / 2
@@ -254,6 +255,15 @@ class Knob(context: Context, words: String, private val look: Look, sign: Sign? 
             sign(canvas, sign, left, (h - look.signSize) / 2)
             canvas.drawText(words, left + look.signSize + look.gap, h / 2 + textMiddle, ink)
         }
+    }
+
+    /** For the tests. */
+    val fits: Boolean get() { ink.typeface = Type.of(context, true); ink.textSize = look.size; return sign != null || ink.measureText(words) <= width - 16 }
+
+    /** Our own words always fit. A TV's name may not: then it is cut short, never drawn over the edge. */
+    private fun fitting(room: Float): String {
+        if (ink.measureText(words) <= room) return words
+        return words.take(ink.breakText(words, true, room - ink.measureText("..."), null)).trimEnd() + "..."
     }
 
     private fun sign(canvas: Canvas, sign: Sign, x: Float, y: Float) {

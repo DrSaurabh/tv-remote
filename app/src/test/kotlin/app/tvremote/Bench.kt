@@ -22,11 +22,11 @@ import java.io.File
 /** The app with a simulated TV on this computer's own addresses. */
 class TestApp : RemoteApp() {
     override fun rule(wifi: Wifi) = object : AddressRule {
-        override fun allows(ip: String) = ip == "127.0.0.2"
-        override fun allowsWake(ip: String) = ip == "127.0.0.2"
+        override fun allows(ip: String) = ip in TVS
+        override fun allowsWake(ip: String) = ip in TVS
     }
     override val ports get() = tv.ports.let { Ports(it[0], it[1], it[2], it[3]) }
-    override fun clock() = System.nanoTime() / 1_000_000
+    override fun clock() = System.nanoTime() / 1_000_000 + later
     override fun watchWifi() = wifiIs(null, wifi)
     fun changeWifi(now: Wifi?) = wifiIs(null, now)
 
@@ -38,6 +38,9 @@ class TestApp : RemoteApp() {
     }
 
     companion object {
+        private val TVS = setOf("127.0.0.2", "127.0.0.3")
+        /** Milliseconds that the clock is ahead: time that a test does not wait for. */
+        @Volatile var later = 0L
         lateinit var tv: FakeTv
         var startPairing: Pairing? = null
         var wifi: Wifi? = Wifi("127.0.0.1", 24)

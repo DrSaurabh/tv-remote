@@ -50,7 +50,7 @@ open class RemoteApp : Application() {
     /** Tests replace these three; nothing else does. */
     protected open fun rule(wifi: Wifi): AddressRule = HomeRule(wifi)
     protected open val ports = Ports()
-    protected open fun clock() = SystemClock.elapsedRealtime()     // goes on while the device sleeps
+    open fun clock() = SystemClock.elapsedRealtime()     // goes on while the device sleeps
 
     override fun onCreate() {
         super.onCreate()

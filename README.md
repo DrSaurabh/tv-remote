@@ -4,7 +4,7 @@ A simple remote for Samsung TVs, for people who find the usual ones too much. No
 
 One screen with large plain buttons, the same on every device. It talks only to the TV on your own Wi-Fi: no account, no advertisements, no analytics, no internet use.
 
-**State:** version 0.1.0, being tried out. It is made for one household and is not on the Play Store.
+**State:** version 0.2.0, being tried out. It is made for one household and is not on the Play Store.
 
 ## What it does
 

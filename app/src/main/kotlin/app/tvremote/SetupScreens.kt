@@ -109,8 +109,15 @@ class FindScreen(context: Context, private val engine: Engine, private val first
                 else "The TV did not answer. Turn it on, then try again.", "Try again" to ::find)
             result.found.size == 1 && first -> pair(result.found[0])
             else -> page(if (first) "Which TV is it?" else "The TV of this app did not answer. Turn it on, then try again. Or choose another TV:",
-                *(listOf("Try again" to ::find) + result.found.take(4).map { it.name.take(40) to { pair(it) } }).toTypedArray())
+                *(listOf("Try again" to ::find) + result.found.take(4).map { it.name.take(40) to { choose(it, result) } }).toTypedArray())
         }
+    }
+
+    /** On first start a choice is enough. Later it would replace the TV that the app knows, so it is asked once more. */
+    private fun choose(tv: TvDetails, from: FindResult) {
+        if (first) return pair(tv)
+        page("Use \"${tv.name.take(40)}\" from now on? The app then forgets the TV it has worked with until now.",
+            "Yes, use this TV" to { pair(tv) }, "No, keep the old one" to { found(from) })
     }
 
     private fun pair(tv: TvDetails) {
