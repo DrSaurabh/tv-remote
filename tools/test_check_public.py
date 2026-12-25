@@ -1,4 +1,6 @@
 """Tests of check_public.py. Every private-looking value is put together here, so that none stands in the file."""
+import base64
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -35,13 +37,25 @@ class Shapes(unittest.TestCase):
                     self.assertTrue(any(what in line for line in found), (what, text))
                     self.assertFalse(any(value in line for line in found))
 
+    def test_a_signing_key_as_text_is_found(self):
+        for size in (60, 400, 4000):
+            for seed in range(40):
+                noise = b"".join(hashlib.sha256(bytes([seed, i % 256, i // 256])).digest() for i in range(size // 32 + 1))[:size]
+                text = base64.b64encode(noise).decode()
+                self.assertTrue(self.found(text), text)
+                self.assertTrue(self.found("KEY_BASE64=" + text), text)
+
+    def test_paths_pass(self):
+        for text in ("app/src/main/kotlin/app/tvremote/tv/SetupScreens.kt", "/usr/local/lib/android/sdk/platform-tools/adb", "app/build/outputs/apk/release/app-release-unsigned.apk"):
+            self.assertEqual([], self.found(text), text)
+
     def test_invented_and_public_values_pass(self):
         for text in ("192.0.2.10", "198.51.100.7", "255.255.255.255", "127.0.0.2", "02:00:00:00:00:01", "version 10.2.3", "12:30:45.123", "123456789012", "deadbeef",
                      "Co-Authored-By: Claude <noreply@anthropic.com>", "a" * 60, "https://example.org/" + "Ab3" * 15):
             self.assertEqual([], self.found(text), text)
 
     def test_files_that_do_not_belong(self):
-        for name in ("key.jks", "a/b.p12", "app.apk", "x.log", ".env", "local.properties", "tv-remote-log_M_2026.txt"):
+        for name in ("key.jks", "a/b.p12", "app.apk", "x.log", ".env", "local.properties", "tv-remote-log_M_2026.txt", "key-base64.txt", "password.txt", "tv-remote-key/x"):
             found = []
             check.look_at_file(name, b"text", found)
             self.assertTrue(found, name)

@@ -411,6 +411,27 @@ class EngineTest {
         h.power().run(35_000); assertNull(h.view.refusal)
     }
 
+    @Test fun `after a question that nobody answered, power asks again and turns the TV off`() {
+        val h = home { verdict = LinkEvent.NobodyChose }.open(10_000); h.tv.verdict = LinkEvent.Allowed("sim", SimTv.PRINT)
+        h.power().run(8000); assertEquals(1, h.powerKeys); assertNotEquals(State.ON, h.tv.state)
+    }
+
+    @Test fun `power pressed while the TV asks does not take the question away`() {
+        val h = home { verdict = null }.open(500).power().run(10_000); assertEquals(1, h.link.opened)
+    }
+
+    @Test fun `a turn-on that failed is remembered when the app is opened again`() {
+        val h = home { state = State.SILENT; heedsWake = false }.open(12_000).power().run(20_000)
+        h.engine.toBack(); h.run(27_000); h.tv.turnOnByHand(); h.restart(); h.run(100)
+        h.power().run(8000); assertEquals("it was meant to go on", 0, h.powerKeys); assertEquals(State.ON, h.tv.state)
+    }
+
+    @Test fun `the saved token is kept out of the log from the start`() {
+        val word = "saved-word-of-the-tv"; val loop = VirtualLoop()
+        val h = Home(loop, store = MemoryStore(Home.PAIRED.copy(token = word))).open(10)
+        assertFalse(word in h.redactor.clean("a trouble with $word"))
+    }
+
     @Test fun `after a question that nobody answered the TV is still looked at`() {
         val h = home { verdict = LinkEvent.NobodyChose }.open(10_000); val before = h.link.opened
         h.tv.turnOffByHand(); h.run(20_000); assertEquals(Message.TV_IS_OFF, h.line); assertEquals("no new question", before, h.link.opened)

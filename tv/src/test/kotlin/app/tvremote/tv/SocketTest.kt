@@ -188,6 +188,29 @@ class SocketTest {
         Thread.sleep(200); assertEquals(0, tv.wakes); assertEquals(0, tv.connections)
     }
 
+    @Test fun `a quiet connection stays, and a key still arrives`() {
+        val tv = tv(); paired(tv); val before = tv.connections
+        Thread.sleep(6000); engine.press(Key.UP); waitFor("the key") { "KEY_UP" in tv.keys }; assertEquals(before, tv.connections)
+    }
+
+    @Test fun `an app that the TV does not open is told`() {
+        val tv = tv().apply { launchStatus = { 404 } }; paired(tv)
+        engine.press(TvApp.NETFLIX); waitFor("the message") { view.message == Message.DID_NOT_OPEN }
+    }
+
+    @Test fun `every socket is tied to the Wi-Fi, and one unreachable target does not stop the others`() {
+        val tv = tv(); var tcp = 0; var udp = 0
+        val open = object : AddressRule { override fun allows(ip: String) = true; override fun allowsWake(ip: String) = true }
+        val home = HomeNetwork({ open }, { tcp++ }, { udp++ })
+        home.connect("127.0.0.2", tv.ports[0], 500).close(); assertEquals(1, tcp)
+        assertEquals(listOf("127.0.0.2"), home.broadcast(ByteArray(102), listOf("UNREACHABLE", "127.0.0.2"), tv.ports[3])); assertEquals(1, udp)
+    }
+
+    @Test fun `an unusual identifier of the TV is kept out of the log`() {
+        val name = "an-unusual-one"; app(tv(duid = name)); find()
+        assertFalse(name in redactor.clean("a trouble with $name"))
+    }
+
     @Test fun `nothing can be asked by name`() {
         val open = object : AddressRule { override fun allows(ip: String) = true; override fun allowsWake(ip: String) = true }
         for (name in listOf("localhost", "tv.example", "127.1", "0x7f000001", "127.0.0.1 ", "::1"))
