@@ -14,6 +14,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import app.tvremote.tv.Engine
 import app.tvremote.tv.FindResult
 import app.tvremote.tv.Journal
@@ -301,7 +302,7 @@ class TestScreen(
  * Words that were typed are kept however the page is left, unless "Do not keep it" was pressed.
  */
 @SuppressLint("ViewConstructor")
-class Note(context: Context, private val journal: Journal, private val about: String, private val close: () -> Unit) : Sheet(context) {
+class Note(context: Context, private val journal: Journal, private val about: String, private val draft: File, private val close: () -> Unit) : Sheet(context) {
     private var keep = true
     private val field = EditText(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
@@ -336,14 +337,15 @@ class Note(context: Context, private val journal: Journal, private val about: St
     override fun onDetachedFromWindow() {
         keyboard?.hideSoftInputFromWindow(windowToken, 0)
         super.onDetachedFromWindow()
-        write("ended")
+        draft.delete()
+        val words = words()
+        journal.note("note", "about" to about, "kept" to (keep && words.isNotEmpty()), "words" to if (keep) words else "")
     }
 
-    /** Also when the app is left: Android may end it before it comes back. */
-    fun write(state: String) {
-        val words = field.text.toString().trim().replace(Regex("\\s*\\n\\s*"), " / ")
-        journal.note("note", "about" to about, "state" to state, "kept" to (keep && words.isNotEmpty()), "words" to if (keep) words else "")
-    }
+    /** The app is left: Android may end it before it comes back. Then the next start puts the draft into the log. */
+    fun saveDraft() { try { draft.writeText(words()) } catch (error: java.io.IOException) { journal.trouble("could not save", error) } }
+
+    private fun words() = field.text.toString().trim().replace(Regex("\\s*\\n\\s*"), " / ")
 
     private companion object { const val LONGEST = 2000 }
 }

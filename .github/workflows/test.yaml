@@ -96,6 +96,7 @@ jobs:
           profile: pixel_7            # the plain default is too small a device for Android 17
           cores: 4
           ram-size: 4096M
+          disk-size: 8192M            # on the default the app does not fit beside Android 17
           disable-animations: true
           script: bash tools/emulator.sh
       # The newest Android sometimes restarts itself before the tests have begun. Only then is it started again, twice at most.

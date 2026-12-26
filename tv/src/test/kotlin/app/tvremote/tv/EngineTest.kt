@@ -95,6 +95,20 @@ class EngineTest {
         assertFalse("it takes buttons since long", Message.TURNING_ON in used.lines)
     }
 
+    @Test fun `whoever left before on and comes back after it does not turn it off either`() {
+        val h = home { state = State.SILENT; takesNothingAfterOn = 20_000 }.open(12_000).power().run(3000); h.engine.toBack(); h.run(15_000); assertEquals(State.ON, h.tv.state)
+        h.engine.toFront(); h.run(500); assertEquals(Message.TURNING_ON, h.line); h.power().run(5000); assertEquals(0, h.powerKeys)
+        val wifi = home { state = State.SILENT; takesNothingAfterOn = 20_000 }.open(12_000).power().run(20_000); wifi.engine.wifiIs(null); wifi.run(300); wifi.power(); wifi.run(500); wifi.engine.wifiIs(wifi.wifi); wifi.run(8000)
+        assertEquals(0, wifi.powerKeys)
+        val off = home { state = State.SILENT; standbyAfterOff = 0 }.open(12_000).power().run(10_000); off.tv.turnOffByHand(); off.run(9000); off.engine.toBack(); off.run(100); off.engine.toFront(); off.run(100)
+        assertNotEquals(Message.TURNING_ON, off.line); assertFalse(off.view.powerResting)
+    }
+
+    @Test fun `a wish for a programme that cannot be sent is told`() {
+        val h = home().open(); h.engine.tryShow(Show.SUNFLOWER, ShowWay.TAG_ID); h.run(500); h.tv.verdict = null; h.tv.lines.toList().forEach { it.lose() }; h.run(2500)
+        assertEquals(Message.NO_ANSWER, h.line); assertTrue(h.tv.asked.none { " at " in it })
+    }
+
     @Test fun `a TV that takes long after on is not turned off by an impatient finger`() {
         val h = home { state = State.SILENT; takesNothingAfterOn = 26_000 }.open(12_000).power(); repeat(20) { h.run(2000).power() }
         assertEquals(0, h.powerKeys); assertEquals(State.ON, h.tv.state)

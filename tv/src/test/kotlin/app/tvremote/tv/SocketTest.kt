@@ -111,6 +111,12 @@ class SocketTest {
         assertTrue("true or false must be readable", log.any { "known-to-tv" in it && "true" in it })
     }
 
+    @Test fun `a held key is let go, also when the app is left at once`() {
+        val tv = tv(); paired(tv); engine.useForOk(OkWay.ENTER_HELD); engine.press(Key.OK)
+        waitFor("the press") { tv.holds != null }; engine.toBack()
+        waitFor("the release") { tv.keys == listOf("KEY_ENTER held") }
+    }
+
     @Test fun `tells whether the sound is off from the TV itself`() {
         val tv = tv(); paired(tv)
         waitFor("the first reading") { log.any { "muted=false" in it } }

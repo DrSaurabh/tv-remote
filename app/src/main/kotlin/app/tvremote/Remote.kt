@@ -63,6 +63,7 @@ open class RemoteApp : Application() {
         journal = FileJournal(File(noBackupFilesDir, "log"), redactor)
         logStart()
         logCrashes()
+        if (draft.exists()) { journal.note("note", "about" to "unfinished", "words" to draft.readText()); draft.delete() }
         val home = HomeNetwork({ wifi?.let(::rule) }, { network?.bindSocket(it) }, { network?.bindSocket(it) })
         val loop = RealLoop(journal) { clock() }
         val link = RealLink(home, loop, journal, redactor, deviceName(), { wakeTargets(wifi) }, ports)
@@ -84,6 +85,9 @@ open class RemoteApp : Application() {
             "font-scale" to config.fontScale, "screen" to "${screen.widthPixels}x${screen.heightPixels}", "density" to screen.densityDpi,
             "vibrates" to Buzz.can(this), "folder" to filesDir.path)
     }
+
+    /** A note that was being written when the app was left. */
+    val draft get() = File(noBackupFilesDir, "note.txt")
 
     private fun logCrashes() {
         val before = Thread.getDefaultUncaughtExceptionHandler()

@@ -191,7 +191,7 @@ class WholeAppTest : WithTv() {
         assertTrue(b.shows("Send the log")); b.press("Test every button"); b.press("Skip"); b.press("Right"); b.press("It did not"); b.press("Something else")
         field().setText("it went left"); b.press("Keep it"); assertTrue("the test goes on where it was", b.shows("3 of 22"))
         val log = b.app.journal.newest(100).joinToString("\n")
-        for (words in listOf("about=the remote  state=ended  kept=true  words=The picture froze. / Then it went on.", "about=Setup  state=ended  kept=true  words=left with Back", "about=Right did something else  state=ended  kept=true  words=it went left"))
+        for (words in listOf("about=the remote  kept=true  words=The picture froze. / Then it went on.", "about=Setup  kept=true  words=left with Back", "about=Right did something else  kept=true  words=it went left"))
             assertTrue("$words in\n$log", words in log)
         assertFalse("not this one" in log); assertTrue("kept=false  words=" in log)
     }
@@ -205,7 +205,10 @@ class WholeAppTest : WithTv() {
 
     @Test fun `after ten minutes away no pop-up is in the way, and a note half written is in the log`() {
         val b = paired(); b.press("Write a note"); b.all().filterIsInstance<android.widget.EditText>().single().setText("half a")
-        b.leave(); assertTrue("before Android can end the app", b.app.journal.newest(20).any { "state=so far  kept=true  words=half a" in it })
+        b.leave(); assertEquals("before Android can end the app", "half a", b.app.draft.readText())
+        b.back(); b.press("Do not keep it"); assertFalse(b.app.draft.exists()); assertFalse("not wanted means not in the log", b.app.journal.newest(100).any { "half a" in it })
+        b.app.draft.writeText("half b"); b.app.startNow(); assertTrue(b.app.journal.newest(100).any { "about=unfinished  words=half b" in it }); assertFalse(b.app.draft.exists())
+        b.press("Write a note"); assertTrue("ready to type", b.all().filterIsInstance<android.widget.EditText>().single().hasFocus()); b.leave()
         TestApp.later += 11 * 60 * 1000; b.back(); assertTrue(b.shows("Close this app")); assertTrue(b.all().none { it is Note })
         b.waitFor("a connection") { b.app.shown?.connected == true }; b.press("Numbers"); b.leave(); TestApp.later += 11 * 60 * 1000; b.back(); assertTrue(b.all().none { it is Numbers })
     }

@@ -153,7 +153,7 @@ class Engine(
         waitForPress = false
         val saved = store.change
         // Whoever comes back to a TV that has just said "on" finds it still starting.
-        if (!takesButtons && change == null && saved != null && saved.turningOn && saved.boot == store.boot && saved.onSeenAt != null &&
+        if (!takesButtons && !expectOff && change == null && saved != null && saved.turningOn && saved.boot == store.boot && saved.onSeenAt != null &&
             frontAt - saved.onSeenAt in 0 until STARTING) startUntil(saved.onSeenAt + STARTING)
         expectOff = saved != null && saved.turningOn && saved.onSeenAt == null &&
             saved.boot == store.boot && frontAt - saved.startedAt in 0..REMEMBER_TURN_ON
@@ -231,7 +231,7 @@ class Engine(
         if (!wifiReady && now - frontAt >= WIFI_GRACE) { noWifiSince = now - PATIENCE; return@post showAgain() }
         dropWaiting("power was pressed")
         waitForPress = false
-        val knownOff = expectOff || now < justOnUntil
+        val knownOff = expectOff || now < justOnUntil || now < startingUntil       // the last: still starting, and the Wi-Fi not known yet
         val begun = Change(now, knownOff, if (line == Line.UP) 4 else 2, want)
         change = begun
         loop.after(HOLD_ON) { refresh() }
@@ -541,7 +541,7 @@ class Engine(
                 saveOnSeen(now)
                 journal.note("power", "tv" to "is on now")
                 val connected = line == Line.UP && change?.opened != true        // the one that carried the power key is about to be closed
-                if (front && refusal == null && !waitForPress && !connected && change?.way != Way.OFF) startUntil(now + STARTING) else ready()
+                if (front && refusal == null && !waitForPress && !connected && change?.way != Way.OFF) startUntil(now + STARTING) else { ready(); takesButtons = connected }
             }
         } else if (change == null) {
             hangUp("the TV is in standby")

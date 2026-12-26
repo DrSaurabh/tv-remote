@@ -43,7 +43,7 @@ class MainActivity : Activity(), Turning {
         app.cameToFront(this)
     }
 
-    override fun onStop() { (popup as? Note)?.write("so far"); leftAt = app.clock(); app.wentBack(this); super.onStop() }
+    override fun onStop() { (popup as? Note)?.saveDraft(); leftAt = app.clock(); app.wentBack(this); super.onStop() }
 
     override fun onDestroy() {
         main.removeCallbacks(letSleep)
@@ -123,7 +123,7 @@ class MainActivity : Activity(), Turning {
     private fun test(news: Boolean) = go(TestScreen(this, app.engine, app.journal, news, { numbers("Back to the test") }, ::note, ::sendLog, ::setup))
     private fun numbers(back: String) = open(Numbers(this, app.engine, back, ::closePopup))
     /** [about] tells the log where the person was. */
-    private fun note(about: String) = open(Note(this, app.journal, about, ::closePopup))
+    private fun note(about: String) = open(Note(this, app.journal, about, app.draft, ::closePopup))
 
     private fun open(new: View) {
         if (popup != null) return
