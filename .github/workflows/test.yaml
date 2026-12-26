@@ -67,8 +67,8 @@ jobs:
           - { android: "16", api: "36", size: 1200x1920, density: 240 }
           - { android: "16", api: "36", size: 2560x1600, density: 280 }
           # Without the last words the emulator's display service stops on Android 17 ("hasReadColorBufferDma") and takes the system with it.
-          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: &calm "-feature -GLDMA,-GLDMA2" }
-          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504, more: *calm }
+          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: "-feature -GLDMA,-GLDMA2,-GLDirectMem,-HasSharedSlotsHostMemoryAllocator" }
+          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504, more: "-feature -GLDMA,-GLDMA2" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
