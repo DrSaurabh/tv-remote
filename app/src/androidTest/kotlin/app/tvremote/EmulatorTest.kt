@@ -116,9 +116,12 @@ class EmulatorTest {
         for ((name, key) in keys) { val before = tv.keys.size; press(name); waitFor(name) { tv.keys.size == before + 1 }; assertEquals(name, key, tv.keys.last()) }
         shows("Unmute"); picture("4-muted")
         for (name in listOf("Netflix", "YouTube", "JioHotstar", "SonyLIV", "Prime Video", "Samsung TV Plus", "ZEE5")) {
-            if (name in listOf("Prime Video", "Samsung TV Plus", "ZEE5")) { press("More apps"); if (name == "ZEE5") picture("5-more-apps") }
+            if (name in listOf("Prime Video", "YouTube", "JioHotstar")) { press("More apps"); if (name == "YouTube") picture("5-more-apps") }
             val before = tv.launched.size; press(name); waitFor(name) { tv.launched.size == before + 1 && line() == "Opening $name" }
         }
+        press("Numbers"); press("4"); press("2"); waitFor("the numbers") { tv.keys.takeLast(2) == listOf("KEY_4", "KEY_2") }; picture("5a-numbers"); press("Back to the remote")
+        press("Write a note"); SystemClock.sleep(1500); device.sendStringSync("seen"); picture("5b-note"); press("Keep it"); shows("Netflix")
+        waitFor("the note in the log") { app.journal.newest(40).any { "words=seen" in it.lowercase() } }
         press("TV on / off"); waitFor("off") { line() == "TV is off. Press TV on / off" }; picture("6-off")
         press("TV on / off"); waitFor("on") { line() == "The TV is on" }
 

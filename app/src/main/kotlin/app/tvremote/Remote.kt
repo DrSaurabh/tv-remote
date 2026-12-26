@@ -22,6 +22,7 @@ import app.tvremote.tv.HomeNetwork
 import app.tvremote.tv.HomeRule
 import app.tvremote.tv.Ip
 import app.tvremote.tv.Journal
+import app.tvremote.tv.OkWay
 import app.tvremote.tv.Pairing
 import app.tvremote.tv.Ports
 import app.tvremote.tv.RealLink
@@ -65,7 +66,7 @@ open class RemoteApp : Application() {
         val home = HomeNetwork({ wifi?.let(::rule) }, { network?.bindSocket(it) }, { network?.bindSocket(it) })
         val loop = RealLoop(journal) { clock() }
         val link = RealLink(home, loop, journal, redactor, deviceName(), { wakeTargets(wifi) }, ports)
-        engine = Engine(loop, link, FileStore(this, journal), journal, redactor) { now ->
+        engine = Engine(loop, link, FileStore(this, journal), journal, redactor, watchApps = BuildConfig.DEBUG) { now ->
             main.post { shown = now; watcher?.invoke(now) }
         }
         watchWifi()
@@ -146,6 +147,7 @@ object Buzz {
 /** What is remembered, in two small files that are left out of Android's backups. Each is replaced as a whole. */
 class FileStore(context: Context, private val journal: Journal) : Store {
     private val pairingFile = AtomicFile(File(context.noBackupFilesDir, "pairing.json"))
+    private val okFile = AtomicFile(File(context.noBackupFilesDir, "ok.txt"))
     private val changeFile = AtomicFile(File(context.noBackupFilesDir, "power.json"))
 
     override val boot: Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
@@ -153,6 +155,9 @@ class FileStore(context: Context, private val journal: Journal) : Store {
         set(new) { field = new; write(pairingFile, new?.toJson()) }
     override var change: SavedChange? = read(changeFile)?.let(SavedChange::fromJson)
         set(new) { field = new; write(changeFile, new?.toJson()) }
+
+    @Volatile override var okWay: OkWay = read(okFile)?.let { saved -> OkWay.entries.firstOrNull { it.name == saved } } ?: OkWay.ENTER
+        set(new) { field = new; write(okFile, new.name) }
 
     private fun read(file: AtomicFile): String? = try { String(file.readFully()) } catch (_: IOException) { null }
 

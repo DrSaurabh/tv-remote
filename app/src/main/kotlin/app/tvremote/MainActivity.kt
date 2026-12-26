@@ -39,11 +39,11 @@ class MainActivity : Activity(), Turning {
         super.onStart()
         // Whoever comes back after a while finds the remote, not a page of Setup that somebody left open.
         val away = leftAt?.let { app.clock() - it } ?: 0
-        if (away >= FORGET_SETUP && app.shown?.paired == true && screen != null && screen !is MainScreen) remote()
+        if (away >= FORGET_SETUP && app.shown?.paired == true && screen != null && (screen !is MainScreen || popup != null)) remote()
         app.cameToFront(this)
     }
 
-    override fun onStop() { leftAt = app.clock(); app.wentBack(this); super.onStop() }
+    override fun onStop() { (popup as? Note)?.write("so far"); leftAt = app.clock(); app.wentBack(this); super.onStop() }
 
     override fun onDestroy() {
         main.removeCallbacks(letSleep)
@@ -88,6 +88,7 @@ class MainActivity : Activity(), Turning {
             swallowing = again && turnedAt >= burstAt
             lastTap = event.x to event.y; lastTapAt = event.eventTime
         }
+        if (swallowing && event.actionMasked == MotionEvent.ACTION_DOWN) app.journal.note("touch", "ignored" to "a quick tap after the page changed")
         return swallowing || super.dispatchTouchEvent(event)
     }
 
@@ -105,6 +106,7 @@ class MainActivity : Activity(), Turning {
 
     private fun show(now: Shown) {
         if (screen == null) return if (now.paired) remote() else firstStart()
+        (popup as? Numbers)?.show(now)
         when (val it = screen) {
             is MainScreen -> it.show(now)
             is SetupScreen -> it.show(now)
@@ -112,16 +114,23 @@ class MainActivity : Activity(), Turning {
         }
     }
 
-    private fun remote() = go(MainScreen(this, app.engine, ::moreApps, ::setup, ::close))
+    private fun remote() = go(MainScreen(this, app.engine, { open(MoreApps(this, app.engine, ::closePopup)) }, { numbers("Back to the remote") }, ::setup,
+        if (BuildConfig.DEBUG) ({ note("the remote") }) else null, ::close))
     private fun firstStart() = go(FindScreen(this, app.engine, app.journal, true, ::sendLog, ::remote))
     private fun setup() = go(SetupScreen(this, { go(FindScreen(this, app.engine, app.journal, false, ::sendLog, ::setup)) },
-        { go(TestScreen(this, app.engine, app.journal, ::sendLog, ::setup)) }, ::sendLog, { go(LogScreen(this, app, ::setup)) }, ::remote))
+        { test(false) }, if (BuildConfig.DEBUG) ({ test(true) }) else null,
+        ::sendLog, { go(LogScreen(this, app, ::setup)) }, { note("Setup") }, ::remote))
+    private fun test(news: Boolean) = go(TestScreen(this, app.engine, app.journal, news, { numbers("Back to the test") }, ::note, ::sendLog, ::setup))
+    private fun numbers(back: String) = open(Numbers(this, app.engine, back, ::closePopup))
+    /** [about] tells the log where the person was. */
+    private fun note(about: String) = open(Note(this, app.journal, about, ::closePopup))
 
-    private fun moreApps() {
+    private fun open(new: View) {
         if (popup != null) return
-        app.journal.note("screen", "shown" to "MoreApps")
+        app.journal.note("screen", "shown" to new.javaClass.simpleName)
         turned()
-        popup = MoreApps(this, app.engine, ::closePopup)
+        popup = new
+        app.shown?.let(::show)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.addView(popup, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     }
@@ -129,7 +138,7 @@ class MainActivity : Activity(), Turning {
     private fun closePopup() {
         val open = popup ?: return
         popup = null
-        app.journal.note("screen", "closed" to "MoreApps")
+        app.journal.note("screen", "closed" to open.javaClass.simpleName)
         turned()
         root.removeView(open)
         screen?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -145,7 +154,8 @@ class MainActivity : Activity(), Turning {
         when {
             popup != null -> closePopup()
             screen is SetupScreen -> remote()
-            screen is TestScreen || screen is LogScreen -> setup()
+            screen is TestScreen -> (screen as TestScreen).back()
+            screen is LogScreen -> setup()
             screen is FindScreen && app.shown?.paired == true -> setup()
         }
     }

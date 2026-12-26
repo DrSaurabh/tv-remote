@@ -8,6 +8,7 @@ import android.view.View
 import android.view.WindowManager
 import app.tvremote.faketv.FakeTv
 import app.tvremote.tv.Message
+import app.tvremote.tv.OkWay
 import app.tvremote.tv.Wifi
 import org.junit.After
 import org.junit.Assert.*
@@ -63,7 +64,7 @@ class WholeAppTest : WithTv() {
         val apps = linkedMapOf("Netflix" to "3201907018807", "YouTube" to "111299001912", "JioHotstar" to "fiZNCxMH9Y.Hotstar", "SonyLIV" to "EUKHUxrGQA.SonyLIV",
             "Prime Video" to "3201910019365", "Samsung TV Plus" to "3202405035480", "ZEE5" to "3201810017104")
         for ((name, id) in apps) {
-            val more = name in listOf("Prime Video", "Samsung TV Plus", "ZEE5")
+            val more = name in listOf("Prime Video", "YouTube", "JioHotstar")
             if (more) b.press("More apps")
             b.press(name)
             assertFalse("the pop-up closes", more && b.shows("Back to the remote"))
@@ -150,13 +151,79 @@ class WholeAppTest : WithTv() {
     @Test fun `testing every button writes the answers into the log`() {
         val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button")
         assertTrue(b.shows("1 of 22")); b.press("It worked"); assertTrue("first press, then judge", b.shows("1 of 22"))
+        b.press("It did not"); assertTrue("first press, then judge", b.shows("1 of 22"))
         b.press("Start again"); b.waitFor("the key") { tv.keys.lastOrNull() == "KEY_HOME" }; b.press("It worked")
-        b.press("Right"); b.press("It did not"); b.press("Skip")
+        b.press("Right"); b.press("It did not"); assertTrue(b.shows("what did the TV do instead?")); b.press("Back"); assertTrue(b.shows("2 of 22"))
+        b.press("Right"); b.press("It did not"); b.press("Nothing at all"); b.press("Skip")
         assertTrue(b.shows("4 of 22")); b.press("Stop the test")
         assertTrue(b.shows("1 worked, 1 did not, 20 were not tried")); assertTrue(b.shows("Did not work: Right"))
         val log = b.app.journal.newest(100).joinToString("\n")
-        assertTrue(log, "name=Start again  answer=worked" in log && "name=Right  answer=did not work" in log && "name=Left  answer=skipped" in log)
+        assertTrue(log, "name=Start again  answer=worked" in log && "name=Right  answer=did not work  instead=Nothing at all" in log && "name=Left  answer=skipped" in log)
         b.press("Back to Setup"); assertTrue(b.shows("Send the log"))
+    }
+
+    @Test fun `the test finds the way of OK that works, and the remote keeps to it`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button"); repeat(5) { b.press("Skip") }
+        b.press("OK"); b.waitFor("the first way") { tv.keys.lastOrNull() == "KEY_ENTER" }; b.press("It did not"); b.press("I am not sure"); assertTrue(b.shows("7 of 23")); Thread.sleep(350)
+        b.press("OK, way 2"); b.waitFor("the second way") { tv.keys.lastOrNull() == "KEY_OK" }
+        assertEquals("only a yes changes it", OkWay.ENTER, b.app.engine.okWay)
+        b.press("It worked"); assertTrue(b.shows("8 of 23")); assertTrue("the other ways are left out", b.shows("The TV goes back one step."))
+        b.waitFor("the choice") { b.app.engine.okWay == OkWay.OK }
+        b.press("Stop the test"); assertTrue(b.shows("1 worked, 0 did not, 21 were not tried")); b.press("Back to Setup"); b.press("Back to the remote")
+        Thread.sleep(350); b.press("OK"); b.waitFor("OK") { tv.keys.count { it == "KEY_OK" } == 2 }
+        b.app.startNow(); assertEquals("also after a new start", OkWay.OK, b.app.engine.okWay)
+    }
+
+    @Test fun `numbers go to the TV and stay to be seen`() {
+        val b = paired(); b.press("Numbers"); for (n in listOf("1", "0", "0", "7", "2")) b.press(n)
+        b.waitFor("the numbers") { tv.keys.toList() == listOf("KEY_1", "KEY_0", "KEY_0", "KEY_7", "KEY_2") }; assertTrue("the last four", "0072" in b.texts())
+        b.press("OK"); b.waitFor("OK") { tv.keys.last() == "KEY_ENTER" }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(4100)); assertFalse("0072" in b.texts())
+        tv.power = FakeTv.Power.STANDBY; b.waitFor("the line in the pop-up", 15_000) { "TV is off. Press TV on / off" in b.texts() }
+        b.activity.onBackPressed(); b.idle(); assertTrue(b.shows("Netflix")); assertFalse(b.shows("Back to the remote"))
+    }
+
+    @Test fun `a note goes into the log, unless it is not wanted`() {
+        val b = paired(); fun field() = b.all().filterIsInstance<android.widget.EditText>().single()
+        b.press("Write a note"); field().setText("The picture froze.\nThen it went on."); b.press("Keep it"); assertTrue(b.shows("Netflix"))
+        b.press("Write a note"); field().setText("not this one"); b.press("Do not keep it")
+        b.touch(b.all().first { it is MessageLine }, 5000); b.press("Write a note"); field().setText("left with Back"); b.activity.onBackPressed(); b.idle()
+        assertTrue(b.shows("Send the log")); b.press("Test every button"); b.press("Skip"); b.press("Right"); b.press("It did not"); b.press("Something else")
+        field().setText("it went left"); b.press("Keep it"); assertTrue("the test goes on where it was", b.shows("3 of 22"))
+        val log = b.app.journal.newest(100).joinToString("\n")
+        for (words in listOf("about=the remote  state=ended  kept=true  words=The picture froze. / Then it went on.", "about=Setup  state=ended  kept=true  words=left with Back", "about=Right did something else  state=ended  kept=true  words=it went left"))
+            assertTrue("$words in\n$log", words in log)
+        assertFalse("not this one" in log); assertTrue("kept=false  words=" in log)
+    }
+
+    @Test fun `Back in the test loses no answers`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Test every button"); b.press("Start again"); b.press("It worked")
+        b.press("Right"); b.press("It did not"); b.activity.onBackPressed(); b.idle(); assertTrue(b.shows("2 of 22"))
+        b.activity.onBackPressed(); b.idle(); assertTrue(b.shows("The test was stopped. 1 worked, 0 did not, 21 were not tried"))
+        b.activity.onBackPressed(); b.idle(); assertTrue(b.shows("Test every button"))
+    }
+
+    @Test fun `after ten minutes away no pop-up is in the way, and a note half written is in the log`() {
+        val b = paired(); b.press("Write a note"); b.all().filterIsInstance<android.widget.EditText>().single().setText("half a")
+        b.leave(); assertTrue("before Android can end the app", b.app.journal.newest(20).any { "state=so far  kept=true  words=half a" in it })
+        TestApp.later += 11 * 60 * 1000; b.back(); assertTrue(b.shows("Close this app")); assertTrue(b.all().none { it is Note })
+        b.waitFor("a connection") { b.app.shown?.connected == true }; b.press("Numbers"); b.leave(); TestApp.later += 11 * 60 * 1000; b.back(); assertTrue(b.all().none { it is Numbers })
+    }
+
+    @Test fun `numbers that do not reach the TV are not shown`() {
+        val b = paired(); tv.power = FakeTv.Power.STANDBY; b.press("Numbers"); b.waitFor("off", 15_000) { "TV is off. Press TV on / off" in b.texts() }
+        val before = b.texts().count { it == "5" }; b.press("5"); assertEquals(before, b.texts().count { it == "5" }); assertTrue(tv.keys.isEmpty())
+    }
+
+    @Test fun `trying what is new tries each programme until one way works`() {
+        val b = paired(); b.touch(b.all().first { it is MessageLine }, 5000); b.press("Try what is new"); assertTrue(b.shows("1 of 9"))
+        b.press("Skip"); b.press("Numbers"); b.press("7"); b.press("Back to the test"); b.waitFor("the number") { "KEY_7" in tv.keys }; b.press("It worked")
+        b.press("Next channel"); b.waitFor("the channel") { "KEY_CHUP" in tv.keys }; b.press("It worked"); repeat(3) { b.press("Skip") }
+        b.press("Scam 1992"); b.waitFor("the first way") { tv.asked.size == 1 }; b.press("It did not"); b.press("Nothing at all")
+        b.press("Scam 1992, way 2"); b.waitFor("the second way") { tv.asked.size == 2 }; b.press("It did not"); b.press("Nothing at all")
+        b.press("Scam 1992, way 3"); b.waitFor("the third way") { tv.asked.size == 3 }; assertTrue(tv.asked[2], "ms.application.start" in tv.asked[2]); b.press("It worked")
+        b.press("Sunflower"); b.waitFor("the other programme") { tv.asked.size == 4 }; b.press("It worked"); assertTrue(b.shows("The TV shows its Home screen.")); b.press("Skip")
+        assertTrue(b.shows("Everything new has been tried. 4 worked, 0 did not, 5 were not tried"))
     }
 
     @Test fun `in the test, TV on never turns the TV off, nor TV off on`() {
@@ -201,8 +268,8 @@ class WholeAppTest : WithTv() {
     @Test fun `a double tap does not press what has just appeared`() {
         val b = paired()
         b.doubleTap("More apps"); assertTrue(b.shows("Prime Video")); Thread.sleep(300); assertEquals(0, tv.launched.size)
-        b.doubleTap("Prime Video"); b.waitFor("Prime Video") { tv.launched.size == 1 }; assertFalse("the pop-up stays closed", b.shows("ZEE5"))
-        b.press("More apps"); b.doubleTap("ZEE5"); b.waitFor("ZEE5") { tv.launched.size == 2 }; Thread.sleep(300); assertEquals(0, tv.keys.size)
+        b.doubleTap("Prime Video"); b.waitFor("Prime Video") { tv.launched.size == 1 }; assertFalse("the pop-up stays closed", b.shows("JioHotstar"))
+        b.press("More apps"); b.doubleTap("JioHotstar"); b.waitFor("JioHotstar") { tv.launched.size == 2 }; Thread.sleep(300); assertEquals(0, tv.keys.size)
         b.touch(b.all().first { it is MessageLine }, 5000); b.doubleTap("Back to the remote", 5); assertTrue(b.shows("Netflix")); assertFalse(b.activity.isFinishing)
         val looper = shadowOf(android.os.Looper.getMainLooper())
         b.press("More apps"); looper.idleFor(java.time.Duration.ofSeconds(5)); b.activity.onBackPressed(); b.idle(); looper.idleFor(java.time.Duration.ofMillis(300))
@@ -330,12 +397,17 @@ class LookTest : WithTv() {
         b.press("Pause"); b.press("Mute"); b.waitFor("muted") { b.shows("Unmute") && b.line == "Sound is off" }; Thread.sleep(400)
         b.picture("$device-main-after-presses")
         b.press("More apps"); b.picture("$device-more-apps"); b.press("Back to the remote")
+        b.press("Numbers"); b.press("1"); b.press("0"); b.press("2"); b.picture("$device-numbers"); fits(b); b.press("Back to the remote")
+        b.press("Write a note"); b.picture("$device-note"); fits(b); b.press("Do not keep it")
         val main = b.all().first { it is MainScreen }
         for (knob in b.all(main).filterIsInstance<Knob>()) assertFitsInside(b, knob)
         b.touch(b.all().first { it is MessageLine }, 5000)
         b.waitFor("the state") { b.shows("Connected") }; b.picture("$device-setup"); fits(b)
         b.press("Test every button"); b.press("Start again"); Thread.sleep(200); b.picture("$device-test"); fits(b)
+        b.press("It did not"); b.picture("$device-test-what-then"); fits(b); b.press("Back")
+        repeat(5) { b.press("Skip") }; fits(b); b.press("OK"); b.press("It did not"); b.press("Nothing at all"); fits(b); b.picture("$device-test-ok")
         b.press("Stop the test"); b.picture("$device-test-end"); fits(b); b.press("Back to Setup")
+        b.press("Try what is new"); repeat(7) { fits(b); b.press("Skip") }; b.picture("$device-test-new"); fits(b); b.press("Skip"); b.press("Stop the test"); b.press("Back to Setup")
         b.press("Look at the log"); b.waitFor("lines") { b.all().filterIsInstance<android.widget.TextView>().any { "start" in it.text } }; b.picture("$device-log")
         b.press("Back to Setup")
         tv.delayMs = 700; b.press("Find the TV again"); b.picture("$device-looking"); tv.delayMs = 0
@@ -407,7 +479,7 @@ class LookTest : WithTv() {
 
     @Config(qualifiers = "w1200dp-h800dp-land-hdpi") @Test fun `in a wide window the same layout stands upright in the middle`() {
         val b = paired(); b.picture("wide"); fits(b)
-        val (x, _) = b.middle(b.knob("Close this app")); assertEquals(b.activity.window.decorView.width / 2f, x, 2f)
+        val (x, _) = b.middle(b.knob("Pause")); assertEquals(b.activity.window.decorView.width / 2f, x, 2f)
     }
 
     @Test fun `words that change are drawn anew`() {

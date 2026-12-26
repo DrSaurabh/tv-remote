@@ -15,7 +15,7 @@ import app.tvremote.tv.View as Shown
 
 /** The only screen for everyday use. Places and sizes are those of design/screen-main.html. */
 @SuppressLint("ViewConstructor")
-class MainScreen(context: Context, engine: Engine, more: () -> Unit, setup: () -> Unit, close: () -> Unit) : Sheet(context) {
+class MainScreen(context: Context, engine: Engine, more: () -> Unit, numbers: () -> Unit, setup: () -> Unit, note: (() -> Unit)?, close: () -> Unit) : Sheet(context) {
     private val power: Knob
     private val mute: Knob
     private val pause: Knob
@@ -30,10 +30,11 @@ class MainScreen(context: Context, engine: Engine, more: () -> Unit, setup: () -
         line = put(MessageLine(context, { engine.holding(it) }, setup), 408, 24, 368, 116)
 
         app(TvApp.NETFLIX, 24, 158, "Netflix", Look(Color.parseColor("#1C1C1C"), Ink.WHITE, 44f))
-        app(TvApp.YOUTUBE, 408, 158, "YouTube", Look(Ink.CARD, Ink.BLACK, 44f, edge = Ink.BLACK, edgeWidth = 5f))
-        app(TvApp.JIOHOTSTAR, 24, 292, "JioHotstar", Look(Color.parseColor("#0B3F91"), Ink.WHITE, 44f))
-        app(TvApp.SONYLIV, 408, 292, "SonyLIV", Look(Color.parseColor("#6A2C8C"), Ink.WHITE, 44f))
-        put(Knob(context, "More apps", Look(Ink.CARD, Ink.BLACK, 38f)) { more() }, 24, 426, 752, 86)
+        app(TvApp.SONYLIV, 408, 158, "SonyLIV", Look(Color.parseColor("#6A2C8C"), Ink.WHITE, 44f))
+        app(TvApp.ZEE5, 24, 292, "ZEE5", Look(Color.parseColor("#7A1F5C"), Ink.WHITE, 44f))
+        app(TvApp.TVPLUS, 408, 292, "Samsung TV Plus", Look(Color.parseColor("#0F5E9C"), Ink.WHITE, 40f))
+        put(Knob(context, "More apps", Look(Ink.CARD, Ink.BLACK, 38f)) { more() }, 24, 426, 368, 86)
+        put(Knob(context, "Numbers", Look(Ink.CARD, Ink.BLACK, 38f)) { numbers() }, 408, 426, 368, 86)
 
         put(Panel(context, Ink.YELLOW, 28f), 24, 530, 232, 482)
         put(Words(context, "Volume", 46f, true, centred = true, spacing = 1.1f), 38, 544, 204, 51)
@@ -59,7 +60,9 @@ class MainScreen(context: Context, engine: Engine, more: () -> Unit, setup: () -
         key(Key.BACK, "Go back", 24.0, 1030.0, 240.0, 124.0, Look(Ink.CARD, Color.parseColor("#08343A"), 38f), "Go back")
         pause = put(Knob(context, "Pause", Look(Ink.GREEN, Ink.WHITE, 42f, signSize = 44f, signAbove = true, gap = 8f), Sign.PAUSE) { engine.pressPausePlay() }, 280, 1030, 240, 124)
         key(Key.START, "Start again", 536.0, 1030.0, 240.0, 124.0, Look(Ink.TEAL, Ink.WHITE, 38f), "Start again")
-        put(Knob(context, "Close this app", Look(Ink.PAPER, Ink.BLACK, 34f, edge = Ink.EDGE, edgeWidth = 4f)) { close() }, 24, 1172, 752, 84)
+        put(Knob(context, "Close this app", Look(Ink.PAPER, Ink.BLACK, 34f, edge = Ink.EDGE, edgeWidth = 4f)) { close() }, 24, 1172, if (note == null) 752 else 496, 84)
+        // Only in the test version: what the person saw is worth more than anything the log can know.
+        if (note != null) put(Knob(context, "Write a note", Look(Ink.YELLOW, Ink.BLACK, 34f)) { note() }, 536, 1172, 240, 84)
     }
 
     fun show(now: Shown) {
@@ -80,13 +83,53 @@ class MoreApps(context: Context, engine: Engine, close: () -> Unit) : Sheet(cont
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         put(Panel(context, Ink.PAPER, 36f), 24, 272, 752, 737)
         put(Words(context, "More apps", 48f, true, centred = true, spacing = 1.1f), 56, 304, 688, 53)
-        fun app(app: TvApp, y: Int, name: String, colour: String) =
-            put(Knob(context, name, Look(Color.parseColor(colour), Ink.WHITE, 44f)) { close(); engine.press(app) }, 56, y, 688, 130)
-        app(TvApp.PRIME, 376, "Prime Video", "#0F5E9C")
-        app(TvApp.TVPLUS, 526, "Samsung TV Plus", "#3A3A3A")
-        app(TvApp.ZEE5, 676, "ZEE5", "#7A1F5C")
+        fun app(app: TvApp, y: Int, name: String, look: Look) = put(Knob(context, name, look) { close(); engine.press(app) }, 56, y, 688, 130)
+        app(TvApp.YOUTUBE, 376, "YouTube", Look(Ink.CARD, Ink.BLACK, 44f, edge = Ink.BLACK, edgeWidth = 5f))
+        app(TvApp.JIOHOTSTAR, 526, "JioHotstar", Look(Color.parseColor("#0B3F91"), Ink.WHITE, 44f))
+        app(TvApp.PRIME, 676, "Prime Video", Look(Color.parseColor("#00566B"), Ink.WHITE, 44f))
         put(Knob(context, "Back to the remote", Look(Ink.YELLOW, Ink.BLACK, 42f)) { close() }, 56, 846, 688, 130)
     }
+}
+
+/** The numbers, for a channel in Samsung TV Plus. It stays open until it is closed, as a channel has several. */
+@SuppressLint("ViewConstructor")
+class Numbers(context: Context, private val engine: Engine, back: String, close: () -> Unit) : Sheet(context) {
+    private val typed: Words
+    private val said: Words
+    private var ready = false
+    private val forget = Runnable { typed.text = "" }
+
+    init {
+        setBackgroundColor(Color.argb(184, 0, 0, 0))
+        isClickable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        put(Panel(context, Ink.PAPER, 36f), 24, 148, 752, 984)
+        put(Words(context, "Numbers", 48f, true, centred = true, spacing = 1.1f), 56, 176, 688, 53)
+        put(Panel(context, Ink.CARD, 20f), 56, 246, 688, 112)
+        typed = put(Words(context, "", 72f, true, centred = true, spacing = 1.1f), 72, 262, 656, 80)
+        said = put(Words(context, "", 34f, true, Ink.WORDS, centred = true, spacing = 1.15f), 56, 368, 688, 40)
+        said.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+        val key = Look(Ink.BLACK, Ink.WHITE, 64f, 20f)
+        fun place(column: Int, row: Int, knob: Knob) = put(knob, 56 + column * 234, 418 + row * 138, 220, 126)
+        for (n in 1..9) place((n - 1) % 3, (n - 1) / 3, Knob(context, "$n", key) { type(n) })
+        place(1, 3, Knob(context, "0", key) { type(0) })
+        place(2, 3, Knob(context, "OK", Look(Ink.YELLOW, Ink.BLACK, 52f, 20f)) { engine.press(Key.OK) })
+        put(Knob(context, back, Look(Ink.YELLOW, Ink.BLACK, 42f)) { close() }, 56, 982, 688, 122)
+    }
+
+    private fun type(n: Int) {
+        engine.press(Key.NUMBERS[n])
+        if (!ready) return                                      // what does not reach the TV is not shown as if it had
+        typed.text = (typed.text + n).takeLast(4)
+        removeCallbacks(forget)
+        postDelayed(forget, FORGET)
+    }
+
+    fun show(now: Shown) { ready = now.connected && !now.powerResting; said.text = now.message?.text?.replace('\n', ' ') ?: "" }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(forget) }
+
+    private companion object { const val FORGET = 4000L }
 }
 
 /**

@@ -92,6 +92,25 @@ class SocketTest {
         assertEquals(11, tv.volume)
     }
 
+    @Test fun `the messages of the trial arrive as they should`() {
+        val tv = tv(); paired(tv); val known = store.pairing!!
+        val link = RealLink(HomeNetwork({ rule }), RealLoop(journal) { System.nanoTime() / 1_000_000 }, journal, redactor, "TV Remote test", { emptyList() }, Ports(tv.ports[0], tv.ports[1], tv.ports[2], tv.ports[3]))
+        engine.useForOk(OkWay.ENTER_HELD); engine.press(Key.OK); waitFor("the key") { tv.keys == listOf("KEY_ENTER held") }
+        engine.press(TvApp.SONYLIV); waitFor("the app") { tv.inFront == TvApp.SONYLIV.ids[0] }
+        link.logApps(tv.let { known.ip }); waitFor("the state of the apps") { log.any { "SONYLIV=running+visible" in it && "NETFLIX=no" in it } }
+        engine.tryShow(Show.SCAM_1992, ShowWay.TAG_ID); waitFor("a wish") { tv.asked.size == 1 }
+        assertEquals(listOf(TvApp.SONYLIV.ids[0]), tv.closed)
+        val first = (Json.objectOrNull(tv.asked[0])!!["params"] as Map<*, *>); assertEquals("ed.apps.launch", first["event"])
+        assertEquals(mapOf("action_type" to "DEEP_LINK", "appId" to TvApp.SONYLIV.ids[0], "metaTag" to Show.SCAM_1992.id), first["data"])
+        assertEquals(true, ask<Boolean?> { link.startWith(known.ip, known, "an.app", mapOf("PAYLOAD" to "{\"values\":\"7\"}"), it) })
+        val second = Json.objectOrNull(tv.asked[1])!!; assertEquals("ms.application.start", second["method"])
+        assertEquals(mapOf("id" to "an.app", "data" to mapOf("PAYLOAD" to "{\"values\":\"7\"}")), second["params"])
+        tv.saysYesToStart = false; assertEquals(false, ask<Boolean?> { link.startWith(known.ip, known, "an.app", emptyMap(), it) })
+        tv.certificate = Certificate("somebody-else"); val before = tv.asked.size
+        assertNull(ask<Boolean?> { link.startWith(known.ip, known, "an.app", emptyMap(), it) }); assertEquals(before, tv.asked.size)
+        assertTrue("true or false must be readable", log.any { "known-to-tv" in it && "true" in it })
+    }
+
     @Test fun `tells whether the sound is off from the TV itself`() {
         val tv = tv(); paired(tv)
         waitFor("the first reading") { log.any { "muted=false" in it } }
@@ -162,13 +181,13 @@ class SocketTest {
         assertEquals("no second key", listOf("KEY_POWER"), tv.keys.toList())
     }
 
-    @Test fun `a TV that stays in standby gets one key after ten seconds`() {
+    @Test fun `a TV that we have just turned off gets one key at once`() {
         val tv = tv().apply { wakesTo = Power.STANDBY }; paired(tv)
         engine.pressPower(); waitFor("off") { view.message == Message.TV_IS_OFF }
         val start = System.nanoTime()
         Thread.sleep(400); engine.pressPower()
         waitFor("on", 25_000) { view.message == Message.TV_IS_ON }
-        assertTrue("not before ten seconds", (System.nanoTime() - start) / 1_000_000 >= 10_000)
+        assertTrue("it took long", (System.nanoTime() - start) / 1_000_000 < 9_000)
         assertEquals(listOf("KEY_POWER", "KEY_POWER"), tv.keys.toList())
     }
 

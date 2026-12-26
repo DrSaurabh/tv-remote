@@ -34,6 +34,7 @@ class Engine(
     private val store: Store,
     private val journal: Journal,
     private val redactor: Redactor,
+    private val watchApps: Boolean = false,     // the test version writes down which apps the TV says are running
     private val show: (View) -> Unit,
 ) {
     // ------------------------------------------------------------ state
@@ -69,6 +70,9 @@ class Engine(
     private var off = Off.NO
     private var expectOff = false
     private var justOnUntil = 0L
+    private var startingUntil = 0L              // it says "on", but does not take buttons yet
+    private var takesButtons = false            // since it was last turned on
+    private var weTurnedItOffAt: Long? = null   // by our key, and it has answered "standby" since
 
     private var searching = false
     private var searches = 0
@@ -106,6 +110,7 @@ class Engine(
         var searchesDone = 0
         var limit = startedAt + DECIDE_LIMIT
         var ticker: Cancel? = null
+        var fast = false                        // the TV has only just gone off, by our own key
         var opened = false                      // the connection belongs to this turn-on
     }
     private var change: Change? = null
@@ -142,10 +147,14 @@ class Engine(
         silentSince = null
         noWifiSince = if (wifi == null) frontAt else null
         heardSinceFront = false
+        startingUntil = 0
         refusal = null
         unauthorized = 0
         waitForPress = false
         val saved = store.change
+        // Whoever comes back to a TV that has just said "on" finds it still starting.
+        if (!takesButtons && change == null && saved != null && saved.turningOn && saved.boot == store.boot && saved.onSeenAt != null &&
+            frontAt - saved.onSeenAt in 0 until STARTING) startUntil(saved.onSeenAt + STARTING)
         expectOff = saved != null && saved.turningOn && saved.onSeenAt == null &&
             saved.boot == store.boot && frontAt - saved.startedAt in 0..REMEMBER_TURN_ON
         tryNow()
@@ -157,6 +166,7 @@ class Engine(
     fun toBack() = loop.post {
         journal.note("app", "state" to "left", "power-change" to change?.way)
         front = false
+        startingUntil = 0
         dropWaiting("the app was left")
         if (change == null) hangUp("the app was left")
         refresh()
@@ -214,6 +224,7 @@ class Engine(
         if (!accept("POWER", false)) return@post
         val now = loop.now()
         if (change != null) return@post journal.note("power", "ignored" to "a change is running")
+        if (starting()) return@post journal.note("power", "ignored" to "the TV is still starting")
         if (pairing == null) return@post
         journal.note("power", "expect-off" to expectOff, "just-on" to (now < justOnUntil))
         val wifiReady = wifi != null
@@ -329,7 +340,7 @@ class Engine(
         redactor.addSecret(new.token)
         redactor.addIdentifier(new.duid)
         redactor.addMac(new.mac)
-        if (new.duid != pairing?.duid) { expectOff = false; justOnUntil = 0; showPlay = false; muted = false; store.change = null; wokeAt = Long.MIN_VALUE / 2 }
+        if (new.duid != pairing?.duid) { expectOff = false; justOnUntil = 0; startingUntil = 0; weTurnedItOffAt = null; showPlay = false; muted = false; store.change = null; wokeAt = Long.MIN_VALUE / 2 }
         pairing = new
         store.pairing = new
         refusal = null
@@ -399,12 +410,14 @@ class Engine(
                 val old = pairing
                 if (old != null && event.token != null && event.token != old.token) keep(old.copy(token = event.token))
                 journal.note("connection", "state" to "up")
+                if (starting()) ready()
                 poll(visit)
                 val mine = visit
                 loop.after(SETTLE) { if (mine == visit) sendWaiting() }
             }
             LinkEvent.Refused -> {
                 hangUp("refused")
+                if (starting()) { startingUntil = 0; justOnUntil = now + JUST_ON }      // not merely slow
                 // A TV that has just woken may refuse at first. It is believed when it goes on refusing.
                 val starting = now - wokeAt < SLOW_START
                 val pace = if (starting) REFUSED_PACE else 2000
@@ -416,6 +429,7 @@ class Engine(
             LinkEvent.OtherCertificate -> { hangUp("another certificate"); refuse(Refusal.CERTIFICATE) }
             LinkEvent.NobodyChose -> {
                 hangUp("nobody chose on the TV")
+                startingUntil = 0
                 waitForPress = true
                 retry = loop.after(STANDBY_PACE) { tryNow() }           // only looks
                 dropWaiting("nobody chose on the TV")
@@ -452,7 +466,7 @@ class Engine(
 
     private fun pauseThenTry() {
         if (!mayRun()) return
-        val pause = PAUSES[failures.coerceIn(0, PAUSES.size - 1)]
+        val pause = minOf(PAUSES[failures.coerceIn(0, PAUSES.size - 1)], if (starting()) 1000 else Long.MAX_VALUE)
         retry?.cancel()
         retry = loop.after(pause) { tryNow() }
     }
@@ -521,12 +535,13 @@ class Engine(
         misses = 0
         if (tv.on) {
             off = Off.NO
+            weTurnedItOffAt = null
             if (expectOff) {
                 expectOff = false
-                justOnUntil = now + JUST_ON
                 saveOnSeen(now)
-                if (change?.way != Way.OFF) say(Message.TV_IS_ON, JUST_ON)
                 journal.note("power", "tv" to "is on now")
+                val connected = line == Line.UP && change?.opened != true        // the one that carried the power key is about to be closed
+                if (front && refusal == null && !waitForPress && !connected && change?.way != Way.OFF) startUntil(now + STARTING) else ready()
             }
         } else if (change == null) {
             hangUp("the TV is in standby")
@@ -536,10 +551,35 @@ class Engine(
         refresh()
     }
 
+    /** Between "on" and the first moment in which it takes a button. */
+    private fun starting() = loop.now() < startingUntil && refusal == null && wifi != null
+
+    private fun startUntil(end: Long) {
+        startingUntil = end
+        loop.after(end - loop.now()) {
+            if (startingUntil != end) return@after
+            startingUntil = 0
+            justOnUntil = loop.now() + JUST_ON          // the line has said "on" until now: a press that is on its way must not turn it off
+            journal.note("power", "tv" to "takes long to start")
+            refresh()
+        }
+    }
+
+    /** Only now "The TV is on" is of use to anybody. */
+    private fun ready() {
+        startingUntil = 0
+        takesButtons = true
+        justOnUntil = loop.now() + JUST_ON
+        journal.note("power", "tv" to "is ready")
+        if (change?.way != Way.OFF) say(Message.TV_IS_ON, JUST_ON)
+    }
+
     private fun tvIsOff(how: Off) {
         if (off == Off.NO) journal.note("power", "tv" to "seems off")
         if (off != Off.DID_NOT_TURN_ON) off = how               // "Is it plugged in?" stays until the TV answers
         expectOff = true
+        startingUntil = 0
+        takesButtons = false
         showPlay = false
         passing = null                          // "The TV is on" must not stand over a TV that is off
         dropWaiting("the TV is off")
@@ -551,7 +591,20 @@ class Engine(
         if (mine != visit || line != Line.UP) return
         check(mine)
         if (change == null && loop.now() >= mutePressUntil) readMute(muteRound, null)
+        if (++polls % APPS_EVERY == 0) logApps()
         loop.after(POLL) { if (mine == visit) failures = 0; poll(mine) }    // a connection that lasts ends the growing pauses
+    }
+
+    private var polls = 0
+    private var pressesSoFar = 0
+
+    private fun logApps() { if (watchApps && line == Line.UP && change == null) pairing?.let { link.logApps(it.ip) } }
+
+    /** A little after a press that may have changed what the TV shows, unless another press has followed. */
+    private fun logAppsSoon() {
+        if (!watchApps) return
+        val mine = pressesSoFar
+        loop.after(APPS_AFTER) { if (mine == pressesSoFar) logApps() }
     }
 
     private fun check(mine: Int) {
@@ -574,7 +627,7 @@ class Engine(
         val now = loop.now()
         val before = lastPress.put(name, now)
         val ok = quick || before == null || now - before >= DOUBLE
-        if (!ok) lastPress[name] = before
+        if (ok) pressesSoFar++ else lastPress[name] = before
         journal.note("press", "button" to name, "taken" to ok, "line" to line, "showing" to shown?.message)
         return ok
     }
@@ -616,10 +669,11 @@ class Engine(
         if (waiting.isNotEmpty()) flushing = loop.after(KEY_GAP) { sendWaiting() }
     }
 
-    private fun sendKey(key: Key) {
+    private fun sendKey(key: Key, ok: OkWay = store.okWay) {
         val now = loop.now()
-        connection?.send(key.code)
+        if (key != Key.OK) connection?.send(key.code) else if (ok.held) connection?.hold(ok.code) else connection?.send(ok.code)
         lastSentAt = now
+        if (key.message != null || key == Key.OK) logAppsSoon()
         if (key == Key.PAUSE) showPlay = true
         if (key == Key.PLAY) showPlay = false
         if (now - (lastAnswerAt ?: 0) > 2000) { pressNeedsAnswer = true; check(visit) }
@@ -649,9 +703,48 @@ class Engine(
         }
     }
 
+    /** What OK sends now. */
+    val okWay get() = store.okWay
+
+    /** For the test in Setup: one OK, sent in this way. */
+    fun pressOk(way: OkWay) = loop.post {
+        if (!accept("OK", false)) return@post
+        ordinary("OK") { journal.note("ok", "try" to way); sendKey(Key.OK, way) }
+        refresh()
+    }
+
+    /** For the test in Setup: from now on, this is what OK sends. */
+    fun useForOk(way: OkWay) = loop.post {
+        journal.note("ok", "from-now-on" to way)
+        store.okWay = way
+    }
+
+    /** For the trial: closes the app on the TV, then asks for one programme in it. */
+    fun tryShow(show: Show, way: ShowWay) = loop.post {
+        if (!accept("$show $way", false)) return@post
+        ordinary(show.name) {
+            val known = pairing ?: return@ordinary
+            val id = show.app.ids[0]
+            showPlay = false
+            link.closeApp(known.ip, id) { loop.after(CLOSED_APP) {
+                if (line != Line.UP || change != null) { journal.note("trial", "dropped" to show); if (change == null) say(Message.NO_ANSWER); return@after refresh() }
+                journal.note("trial", "show" to show, "way" to way)
+                when (way) {
+                    ShowWay.TAG_ID -> connection?.openAt(id, show.id)
+                    ShowWay.TAG_ADDRESS -> connection?.openAt(id, show.address)
+                    ShowWay.DATA -> link.startWith(known.ip, known, id, mapOf("id" to show.id, "contentId" to show.id, "url" to show.address,
+                        "PAYLOAD" to "{\"values\":${Json.quote(show.id)}}")) { }
+                }
+                logAppsSoon()
+            } }
+        }?.let { say(show.app.message) }
+        refresh()
+    }
+
     private fun launch(app: TvApp, attempt: Int) {
         val known = pairing ?: return
         showPlay = false
+        logAppsSoon()
         link.launch(known.ip, app.ids[attempt]) { status ->
             when {
                 status == 200 -> { }
@@ -723,6 +816,7 @@ class Engine(
     private fun turnOff(c: Change, now: Long) {
         c.way = Way.OFF
         c.limit = now + OFF_LIMIT
+        startingUntil = 0
         journal.note("power", "turning" to "off")
         passing = null
         saveChange(c)
@@ -731,7 +825,10 @@ class Engine(
 
     private fun turnOn(c: Change) {
         c.way = Way.ON
+        takesButtons = false
         c.limit = loop.now() + ON_LIMIT
+        c.fast = weTurnedItOffAt.let { it != null && loop.now() - it < JUST_OFF }
+        weTurnedItOffAt = null
         expectOff = true
         showPlay = false
         hangUp("turning on")
@@ -769,7 +866,7 @@ class Engine(
         read(c) { tv ->
             when {
                 tv == null -> if (c.keySent && ++c.silences >= 2) isOff(c)
-                !tv.on -> isOff(c)
+                !tv.on -> { isOff(c); if (c.keySent) weTurnedItOffAt = loop.now() }
                 !c.keySent -> { c.silences = 0; if (loop.now() - now <= FRESH) sendPower(c) }
                 else -> c.silences = 0
             }
@@ -795,26 +892,29 @@ class Engine(
             }
             return
         }
-        link.wake(known.mac, known.ip)
+        // A TV that has just gone off does not heed packets. The key alone gets one chance, then all goes on as always.
+        if (c.fast && (c.keySent || now - c.startedAt >= FAST_TRY)) { c.fast = false; c.standbySince = null }
+        if (!c.fast) link.wake(known.mac, known.ip)
         val due = ON_SEARCHES.getOrNull(c.searchesDone)
         if (due != null && !c.answered && now - c.startedAt >= due && !searching) { c.searchesDone++; search(known) { } }
         if (c.reading) return
         read(c) { tv ->
             when {
-                tv == null -> { c.standbySince = null }     // it may be starting afresh
+                tv == null -> { c.standbySince = null; c.fast = false }     // it may be starting afresh
                 tv.on -> { heard(tv); finish(c, "it is on") }
                 else -> standby(c, now)
             }
         }
     }
 
-    /** The TV answers, but is not on. It gets the power key only if it stays so, without a silence, for 10 seconds. */
+    /** The TV answers, but is not on. It gets the power key only if it stays so, without a silence, for 10 seconds:
+     *  it may be waking. One that we have just turned off ourselves is not, so it gets the key at once. */
     private fun standby(c: Change, asked: Long) {
         val now = loop.now()
         wokeAt = now
         if (!c.answered) { c.answered = true; c.limit = c.startedAt + ON_LIMIT_ANSWERED; saveChange(c) }
         val since = c.standbySince ?: asked.also { c.standbySince = asked }
-        if (c.keySent || refusal != null || now - since < STANDBY_LASTS) return
+        if (c.keySent || refusal != null || (!c.fast && now - since < STANDBY_LASTS)) return
         when {
             line == Line.DOWN -> if (now >= quietUntil) { journal.note("power", "standby" to "lasts, opening the connection"); c.opened = true; openLine() }
             line == Line.UP && now - upAt >= SETTLE && now - asked <= FRESH -> sendPower(c)
@@ -908,6 +1008,7 @@ class Engine(
             wifi == null && gone != null && now - gone >= PATIENCE && now - frontAt >= WIFI_GRACE -> Message.NO_WIFI
             wifi != null && otherWifi() -> Message.OTHER_WIFI
             asking -> Message.CHOOSE_ALLOW
+            starting() -> Message.TURNING_ON
             off == Off.DID_NOT_TURN_ON -> Message.DID_NOT_TURN_ON
             off == Off.OFF -> Message.TV_IS_OFF
             else -> null
@@ -934,7 +1035,7 @@ class Engine(
         val standing = standing()
         // While the TV is being turned on or off, that is what the line says.
         val message = if (held) Message.KEEP_HOLDING else if (change != null && standing != null) standing else passing ?: standing
-        val view = View(message, muted, showPlay, change != null, pairing != null, line == Line.UP, lastAnswerAt, refusal)
+        val view = View(message, muted, showPlay, change != null || starting(), pairing != null, line == Line.UP, lastAnswerAt, refusal)
         if (view == shown) return
         if (view.message != shown?.message) journal.note("message", "line" to view.message)
         shown = view
@@ -955,6 +1056,12 @@ class Engine(
         const val SLOW_START = 30_000L
         const val REFUSED_PACE = 5000L
         const val JUST_ON = 10_000L
+        const val STARTING = 25_000L            // a real one took 14 seconds from "on" to its first key
+        const val JUST_OFF = 20_000L
+        const val FAST_TRY = 5000L
+        const val CLOSED_APP = 2000L
+        const val APPS_AFTER = 4000L
+        const val APPS_EVERY = 6
         const val REMEMBER_TURN_ON = 90_000L
         const val FRESH = 2000L
         const val OFF_LIMIT = 15_000L
