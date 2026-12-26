@@ -6,7 +6,7 @@ data class Pairing(
     val token: String?, val fingerprint: String, val range: String,
 ) {
     /** Never prints the token, whoever writes a pairing into a message by mistake. */
-    override fun toString() = "Pairing(ip=$ip, model=$model, token=${if (token == null) "none" else "[token]"})"
+    override fun toString() = "Pairing(ip=$ip, model=$model, known-to-tv=${token != null})"
 
     fun toJson(): String = listOf("ip" to ip, "duid" to duid, "mac" to mac, "model" to model,
         "token" to token, "fingerprint" to fingerprint, "range" to range)
@@ -49,6 +49,8 @@ data class SavedChange(
 interface Store {
     var pairing: Pairing?
     var change: SavedChange?
+    /** What the TV takes as OK. */
+    var okWay: OkWay
     /** A number that changes each time the device is started. */
     val boot: Int
 }

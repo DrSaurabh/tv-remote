@@ -15,6 +15,8 @@ For whoever changes the code. The ranking behind every choice: simple, never los
 |---|---|
 | Details | `GET http://TV:8001/api/v2/`: model, `duid`, `PowerState`, MAC |
 | Keys | `wss://TV:8002/api/v2/channels/samsung.remote.control`, with the token that the TV gave at pairing |
+| OK | `KEY_ENTER`, `KEY_OK`, `KEY_ENTER` pressed and let go, or `KEY_SELECT`: TVs differ. The test in Setup finds the one that works, and it is kept |
+| Numbers | `KEY_0` to `KEY_9`, one after the other |
 | Opening an app | `POST http://TV:8001/api/v2/applications/ID`; 200 is success |
 | Is the sound off? | UPnP `GetMute` on port 9197 |
 | Turning on | Wake-on-LAN, port 9 |
@@ -28,11 +30,12 @@ For whoever changes the code. The ranking behind every choice: simple, never los
 
 One button turns the TV on and off, and the network cannot always tell which it is. Rules, in `Engine`:
 
-1. A press means "on" and nothing else if the line has just said that the TV is off, or for 10 seconds after a TV that was expected to be off is found on. So a TV that is slow to start is never turned off by a second press.
+1. A press means "on" and nothing else if the line has just said that the TV is off, or while a TV that has said "on" does not take buttons yet, and for 10 seconds after that. So a TV that is slow to start is never turned off by a second press.
 2. Otherwise the state is read. `on` means turn off. `standby` or silence means turn on. A wrong guess sends no key.
-3. Turning on sends wake packets each second. `KEY_POWER` goes only to a TV that answered `standby` for 10 seconds without a break, once.
+3. Turning on sends wake packets each second. `KEY_POWER` goes only to a TV that answered `standby` for 10 seconds without a break, once: it may be waking. One exception: a TV that our own key turned off less than 20 seconds ago is not waking. It heeds no packets then, so it gets the key at once. If that brings nothing, all goes on as always.
 4. Turning off sends `KEY_POWER` once, on a reading at most 2 seconds old.
-5. A change survives a restart of the app, and no change sends a second key.
+5. "On" is not yet ready: a real TV took 14 seconds more before it accepted a connection. Until then, 25 seconds at most, the line goes on saying that the TV is being turned on, and presses are not taken. "The TV is on" is said when the connection stands. Whoever leaves the app and comes back meets the same.
+6. A change survives a restart of the app, and no change sends a second key.
 
 ## What the line says
 
@@ -53,8 +56,11 @@ A passing message stands for 5 seconds. A problem stands until its cause is gone
 
 Answers of the TV are logged by named fields, never as text, so names of devices and people do not get in. Besides, `Redactor` cleans every line: tokens by value and by shape; MACs and the `duid` down to their last 4 characters.
 
+The test version writes down more: which apps the TV says are running, and what a person saw, in their own words ("Write a note"). It also has a page that tries what is new, such as opening a programme from outside its app.
+
 ## Known limits
 
 - Two devices that press the power button at the same moment can undo each other.
-- A TV that shows `standby` for more than 10 seconds while it is starting could be turned off again.
+- A TV that shows `standby` for more than 10 seconds while it is starting could be turned off again. The same holds for one that somebody starts with its own remote within 20 seconds of our turning it off.
+- The TV does not say what is on its screen, so the app cannot know a profile page when one is open.
 - No way is known to ask a streaming app whether it is playing. The Pause button remembers its own last press.

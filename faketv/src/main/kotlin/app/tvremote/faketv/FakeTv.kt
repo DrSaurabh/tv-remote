@@ -51,13 +51,20 @@ class FakeTv(
     // What it saw.
     val keys: MutableList<String> = CopyOnWriteArrayList()
     val launched: MutableList<String> = CopyOnWriteArrayList()
+    /** The app in front, and every one that was closed or was started with something to open. */
+    @Volatile var inFront: String? = null
+    val closed: MutableList<String> = CopyOnWriteArrayList()
+    val asked: MutableList<String> = CopyOnWriteArrayList()
+    /** The key that was pressed and not let go. */
+    @Volatile var holds: String? = null
+    @Volatile var saysYesToStart = true
     val tokensSeen: MutableList<String?> = Collections.synchronizedList(ArrayList())
     val deviceNames: MutableList<String> = CopyOnWriteArrayList()
     @Volatile var wakes = 0
     @Volatile var connections = 0
 
     private val open = CopyOnWriteArrayList<Socket>()
-    @Volatile private var closed = false
+    @Volatile private var ended = false
     private val detailsServer = listen(detailsPort)
     private val remoteServer = listen(remotePort)
     private val soundServer = listen(soundPort)
@@ -71,7 +78,7 @@ class FakeTv(
         serve(soundServer) { sound(it) }
         thread(isDaemon = true, name = "fake-wake") {
             val packet = DatagramPacket(ByteArray(200), 200)
-            while (!closed) try {
+            while (!ended) try {
                 packet.length = 200
                 wakeSocket.receive(packet)
                 if (isForMe(packet.data.copyOf(packet.length))) { wakes++; if (power != Power.ON) wakesTo?.let { power = it } }
@@ -90,7 +97,7 @@ class FakeTv(
     }
 
     private fun serve(server: ServerSocket, handle: (Socket) -> Unit) = thread(isDaemon = true, name = "fake-tv") {
-        while (!closed) {
+        while (!ended) {
             val socket = try { server.accept() } catch (_: IOException) { return@thread }
             if (power == Power.OFF) { socket.close(); continue }        // a TV that is off does not answer
             open.add(socket)
@@ -109,8 +116,13 @@ class FakeTv(
         val prefix = "/api/v2/applications/"
         if (request.method == "POST" && request.path.startsWith(prefix)) {
             val id = request.path.removePrefix(prefix)
-            launched.add(id)
+            launched.add(id); inFront = id
             return answer(socket.getOutputStream(), launchStatus(id), "{\"ok\":true}")
+        }
+        if (request.path.startsWith(prefix)) {
+            val id = request.path.removePrefix(prefix); val front = id == inFront
+            if (request.method == "DELETE") { closed.add(id); if (front) inFront = null }
+            return answer(socket.getOutputStream(), 200, "{\"id\":\"$id\",\"running\":$front,\"visible\":$front}")
         }
         val state = if (power == Power.ON) "on" else "standby"
         answer(socket.getOutputStream(), 200, "{\"device\":{\"duid\":\"$duid\",\"modelName\":\"SIM55\",\"name\":\"$name\"," +
@@ -139,14 +151,20 @@ class FakeTv(
         val query = request.path.substringAfter('?').split("&").associate {
             it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8")
         }
-        deviceNames.add(String(Base64.getDecoder().decode(query["name"])))
-        tokensSeen.add(query["token"])
+        val control = request.path.startsWith("/api/v2?")
+        if (!control) deviceNames.add(String(Base64.getDecoder().decode(query["name"])))
+        if (!control) tokensSeen.add(query["token"])
         val accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
             .digest((request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()))
         out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Accept: $accept\r\n\r\n").toByteArray())
         frame(out, 0x89, "hi".toByteArray())                                // a ping first
         Thread.sleep(delayMs)
+        if (control) {
+            say(out, "ms.channel.connect")
+            asked.add(String(readFrame(input).second))
+            return frame(out, 0x81, (if (saysYesToStart) "{\"id\":\"x\",\"result\":true}" else "{\"error\":{\"code\":404,\"message\":\"unknown\"}}").toByteArray())
+        }
         val known = query["token"] == token
         when (if (verdict == Verdict.ALLOW && !known && !allowsNewDevices) Verdict.REFUSE else verdict) {
             Verdict.ALLOW -> {
@@ -163,8 +181,11 @@ class FakeTv(
         while (true) {
             val (code, data) = readFrame(input)
             if (code != 1) continue
-            val key = Regex("\"DataOfCmd\":\"(\\w+)\"").find(String(data))?.groupValues?.get(1) ?: continue
-            keys.add(key)
+            val text = String(data)
+            if ("ed.apps.launch" in text) asked.add(text)
+            val key = Regex("\"DataOfCmd\":\"(\\w+)\"").find(text)?.groupValues?.get(1) ?: continue
+            if ("\"Press\"" in text) { holds = key; continue }          // it counts when it is let go
+            keys.add(if ("\"Release\"" in text) "$key held".also { check(holds == key); holds = null } else key)
             when (key) {
                 "KEY_VOLUP" -> volume++
                 "KEY_VOLDOWN" -> volume--
@@ -197,7 +218,7 @@ class FakeTv(
     }
 
     override fun close() {
-        closed = true
+        ended = true
         listOf(detailsServer, remoteServer, soundServer).forEach { it.close() }
         wakeSocket.close()
         cutConnections()

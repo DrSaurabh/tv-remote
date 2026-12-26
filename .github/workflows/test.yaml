@@ -66,8 +66,11 @@ jobs:
           - { android: "10", api: "29", size: 1600x2560, density: 360 }
           - { android: "16", api: "36", size: 1200x1920, density: 240 }
           - { android: "16", api: "36", size: 2560x1600, density: 280 }
-          - { android: "17", api: "37.0", size: 1260x2800, density: 504 }
-          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504 }
+          # Android 17's display service sometimes stops on the emulator ("hasReadColorBufferDma") and takes the system with it.
+          # With these words 17 passes. 17.2 goes through every button, then has no Wi-Fi to lose, and fails: the emulator's fault,
+          # not known to be the app's. It is left failing rather than left out.
+          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: &calm "-feature -GLDMA,-GLDMA2,-GLDirectMem,-HasSharedSlotsHostMemoryAllocator" }
+          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504, more: *calm }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,9 +99,11 @@ jobs:
           profile: pixel_7            # the plain default is too small a device for Android 17
           cores: 4
           ram-size: 4096M
+          disk-size: 8192M            # on the default the app does not fit beside Android 17
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.more }}
           script: bash tools/emulator.sh
-      # The newest Android sometimes restarts itself before the tests have begun. Only then is there a second start.
+      # The newest Android sometimes restarts itself before the tests have begun. Only then is it started again, twice at most.
       - name: A failed test is a failure
         id: judge
         if: steps.first.outcome == 'failure'
@@ -106,7 +111,20 @@ jobs:
           if [ -e /tmp/emulator-tests-begun ]; then echo "The tests had begun, and failed."; exit 1; fi
           echo "again=yes" >> "$GITHUB_OUTPUT"
       - name: Start the emulator once more
+        id: second
         if: steps.judge.outputs.again == 'yes'
+        continue-on-error: true
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env: *sizes
+        with: *emulator
+      - name: A failed test is a failure, also the second time
+        id: judge-again
+        if: steps.second.outcome == 'failure'
+        run: |
+          if [ -e /tmp/emulator-tests-begun ]; then echo "The tests had begun, and failed."; exit 1; fi
+          echo "again=yes" >> "$GITHUB_OUTPUT"
+      - name: Start the emulator a third and last time
+        if: steps.judge-again.outputs.again == 'yes'
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env: *sizes
         with: *emulator

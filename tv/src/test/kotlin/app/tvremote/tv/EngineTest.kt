@@ -24,7 +24,130 @@ class EngineTest {
         val h = home().open()
         for (key in Key.entries) { h.engine.press(key); h.run(400) }
         assertEquals(listOf("KEY_VOLUP", "KEY_VOLDOWN", "KEY_MUTE", "KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT",
-            "KEY_ENTER", "KEY_RETURN", "KEY_PAUSE", "KEY_PLAY", "KEY_HOME"), h.tv.keys)
+            "KEY_ENTER", "KEY_RETURN", "KEY_PAUSE", "KEY_PLAY", "KEY_HOME",
+            "KEY_0", "KEY_1", "KEY_2", "KEY_3", "KEY_4", "KEY_5", "KEY_6", "KEY_7", "KEY_8", "KEY_9", "KEY_CHUP", "KEY_CHDOWN"), h.tv.keys)
+    }
+
+    @Test fun `OK sends what this TV was found to take, also after a restart`() {
+        val h = home().open(); val sent = listOf("KEY_ENTER", "KEY_OK", "KEY_ENTER held", "KEY_SELECT")
+        for (way in OkWay.entries) { h.engine.useForOk(way); h.engine.press(Key.OK); h.run(400) }
+        assertEquals(sent, h.tv.keys)
+        h.engine.useForOk(OkWay.OK); h.run(1); h.restart(); h.run(2000); h.engine.press(Key.OK); h.run(10); assertEquals("KEY_OK", h.tv.keys.last())
+    }
+
+    @Test fun `the same number twice in quick succession is two numbers`() {
+        val h = home().open(); for (key in listOf(Key.N1, Key.N1, Key.N0)) { h.engine.press(key); h.run(120) }
+        assertEquals(listOf("KEY_1", "KEY_1", "KEY_0"), h.tv.keys)
+    }
+
+    @Test fun `a programme is asked for in three ways, each time after closing its app`() {
+        val h = home().open()
+        for (way in ShowWay.entries) { h.engine.tryShow(Show.SCAM_1992, way); h.run(5000) }
+        val app = "EUKHUxrGQA.SonyLIV"; val id = Show.SCAM_1992.id
+        assertEquals(listOf("close $app", "$app at $id", "close $app", "$app at ${Show.SCAM_1992.address}", "close $app"), h.tv.asked.take(5))
+        assertTrue(h.tv.asked[5], h.tv.asked[5].startsWith("start $app {id=$id")); assertEquals(6, h.tv.asked.size)
+        h.engine.tryShow(Show.SUNFLOWER, ShowWay.TAG_ID); h.run(500).power().run(9000)
+        assertEquals("not to a TV that has gone off", 7, h.tv.asked.size)
+    }
+
+    @Test fun `only the test version asks which apps are running, and not between quick presses`() {
+        val quiet = home().open(); quiet.engine.press(Key.BACK); quiet.run(60_000); assertEquals(0, quiet.link.appsLogged)
+        val h = home(); h.watchApps = true; h.restart(); h.run(2000)
+        repeat(5) { h.engine.press(TvApp.NETFLIX); h.run(1000) }; assertEquals(0, h.link.appsLogged); h.run(4000); assertEquals(1, h.link.appsLogged)
+        h.run(62_000); assertTrue("${h.link.appsLogged}", h.link.appsLogged in 3..4)
+        h.power().run(5000); val before = h.link.appsLogged; h.run(60_000); assertEquals("never while it is off", before, h.link.appsLogged)
+    }
+
+    @Test fun `each way of OK can be tried without choosing it`() {
+        val h = home().open(); for (way in OkWay.entries) { h.engine.pressOk(way); h.run(400) }
+        assertEquals(listOf("KEY_ENTER", "KEY_OK", "KEY_ENTER held", "KEY_SELECT"), h.tv.keys); assertEquals(OkWay.ENTER, h.engine.okWay)
+    }
+
+    @Test fun `the fast way on gives up after one try and goes on with packets`() {
+        fun off(set: SimTv.() -> Unit) = home { standbyAfterOff = SimTv.FOREVER; set() }.open().power().run(2500).also { assertEquals(Message.TV_IS_OFF, it.line) }.power().run(20_000)
+        val shut = off { remoteInStandby = false }; assertEquals(State.ON, shut.tv.state)
+        val early = off { heedsKeyAfterOff = 10_000 }; assertEquals(State.ON, early.tv.state); assertEquals("one off, one on that came too soon", 2, early.powerKeys)
+        val late = off { heedsWake = false; remoteInStandby = false }; late.tv.remoteInStandby = true; late.run(20_000); assertEquals(State.ON, late.tv.state)
+    }
+
+    @Test fun `the fast way on is for a TV that we have turned off less than twenty seconds ago`() {
+        fun keysAfter(wait: Long): Int { val h = home { standbyAfterOff = SimTv.FOREVER; heedsWake = false }.open().power().run(1500); h.run(wait); h.power().run(4000); return h.powerKeys }
+        assertEquals(2, keysAfter(18_000)); assertEquals(1, keysAfter(21_000))
+        val again = home { standbyAfterOff = SimTv.FOREVER; heedsWake = false }.open().power().run(2000); again.tv.turnOnByHand(); again.run(6000); again.tv.turnOffByHand(); again.run(6000)
+        again.power().run(8000); assertEquals("it was somebody else who turned it off last", 1, again.powerKeys)
+    }
+
+    @Test fun `on by the power key is not ready before a new connection stands`() {
+        val h = home { state = State.STANDBY; heedsWake = false; takesNothingAfterOn = 14_000 }.open().power()
+        while (h.tv.state != State.ON) h.run(100)
+        h.run(12_000); assertEquals(Message.TURNING_ON, h.line); assertFalse(Message.TV_IS_ON in h.lines)
+        h.run(4000); assertEquals("noticed soon", Message.TV_IS_ON, h.line); assertTrue(h.view.connected)
+    }
+
+    @Test fun `leaving a TV that is starting and coming back does not turn it off`() {
+        for (away in listOf(500L, 3000L)) for (after in listOf(1000L, 9000L)) {
+            val h = home { state = State.SILENT; takesNothingAfterOn = 14_000 }.open(12_000).power().run(after); h.engine.toBack(); h.run(away); h.engine.toFront(); h.run(8000)
+            assertEquals("$away $after", State.ON, h.tv.state); h.power().run(5000); assertEquals(0, h.powerKeys)
+        }
+        val h = home { state = State.SILENT; takesNothingAfterOn = 14_000 }.open(12_000).power().run(18_000); h.restart(); h.run(500)
+        assertEquals(Message.TURNING_ON, h.line); h.power().run(3000); assertEquals(0, h.powerKeys)
+        val used = home { state = State.SILENT }.open(12_000).power().run(12_000); used.engine.toBack(); used.run(500); used.lines.clear(); used.engine.toFront(); used.run(3000)
+        assertFalse("it takes buttons since long", Message.TURNING_ON in used.lines)
+    }
+
+    @Test fun `whoever left before on and comes back after it does not turn it off either`() {
+        val h = home { state = State.SILENT; takesNothingAfterOn = 20_000 }.open(12_000).power().run(3000); h.engine.toBack(); h.run(15_000); assertEquals(State.ON, h.tv.state)
+        h.engine.toFront(); h.run(500); assertEquals(Message.TURNING_ON, h.line); h.power().run(5000); assertEquals(0, h.powerKeys)
+        val wifi = home { state = State.SILENT; takesNothingAfterOn = 20_000 }.open(12_000).power().run(20_000); wifi.engine.wifiIs(null); wifi.run(300); wifi.power(); wifi.run(500); wifi.engine.wifiIs(wifi.wifi); wifi.run(8000)
+        assertEquals(0, wifi.powerKeys)
+        val off = home { state = State.SILENT; standbyAfterOff = 0 }.open(12_000).power().run(10_000); off.tv.turnOffByHand(); off.run(9000); off.engine.toBack(); off.run(100); off.engine.toFront(); off.run(100)
+        assertNotEquals(Message.TURNING_ON, off.line); assertFalse(off.view.powerResting)
+    }
+
+    @Test fun `a wish for a programme that cannot be sent is told`() {
+        val h = home().open(); h.engine.tryShow(Show.SUNFLOWER, ShowWay.TAG_ID); h.run(500); h.tv.verdict = null; h.tv.lines.toList().forEach { it.lose() }; h.run(2500)
+        assertEquals(Message.NO_ANSWER, h.line); assertTrue(h.tv.asked.none { " at " in it })
+    }
+
+    @Test fun `a TV that takes long after on is not turned off by an impatient finger`() {
+        val h = home { state = State.SILENT; takesNothingAfterOn = 26_000 }.open(12_000).power(); repeat(20) { h.run(2000).power() }
+        assertEquals(0, h.powerKeys); assertEquals(State.ON, h.tv.state)
+    }
+
+    @Test fun `only what the line says rests the power button`() {
+        val h = home { state = State.SILENT; takesNothingAfterOn = 14_000 }.open(12_000).power().run(9000); assertTrue(h.view.powerResting)
+        h.engine.wifiIs(null); h.run(6000); assertEquals(Message.NO_WIFI, h.line); assertFalse(h.view.powerResting)
+    }
+
+    /** As the real TV did on 26-Dec-2026: "on" after 8 s, but no connection for 14 s more. */
+    @Test fun `a TV that says on but takes no buttons yet is still being turned on`() {
+        val h = home { state = State.SILENT; verdict = null }.open(12_000).power().run(9000)
+        assertEquals(State.ON, h.tv.state); assertEquals(Message.TURNING_ON, h.line); assertTrue(h.view.powerResting); assertFalse(Message.TV_IS_ON in h.lines)
+        h.engine.press(Key.UP); h.run(200); assertEquals("a press is not lost in silence", Message.TURNING_ON, h.line)
+        h.power().run(1000); assertEquals(0, h.powerKeys)
+        h.tv.verdict = LinkEvent.Allowed("sim", SimTv.PRINT); h.run(9500)
+        assertTrue(h.view.connected); assertEquals(Message.TV_IS_ON, h.line); assertFalse(h.view.powerResting); assertEquals(emptyList<String>(), h.tv.keys)
+        h.power().run(3000); assertEquals("just on: never off", 0, h.powerKeys)
+        h.engine.press(Key.UP); h.run(100); assertEquals("KEY_UP", h.tv.keys.last())
+    }
+
+    @Test fun `waiting for a TV to take buttons ends`() {
+        val h = home { state = State.SILENT; verdict = null }.open(12_000).power().run(40_000)
+        assertFalse(h.view.powerResting); assertNotEquals(Message.TURNING_ON, h.line)
+        val off = home { state = State.SILENT; verdict = null }.open(12_000).power().run(9000); off.tv.turnOffByHand(); off.run(9000)
+        off.run(20_000); assertEquals(Message.TV_IS_OFF, off.line); assertFalse(off.view.powerResting)
+        val left = home { state = State.SILENT; verdict = null }.open(12_000).power().run(9000); left.engine.toBack(); left.run(100); assertFalse(left.view.powerResting)
+    }
+
+    @Test fun `just after our own turning off, on is a matter of seconds`() {
+        val h = home { standbyAfterOff = 20_000; heedsWake = false }.open().power().run(2500); assertEquals(Message.TV_IS_OFF, h.line)
+        val start = h.loop.now(); h.power(); while (h.tv.state != State.ON) { h.run(100); assertTrue(h.loop.now() - start < 4000) }
+        assertEquals(2, h.powerKeys); assertEquals("no packets to a TV that does not heed them", 0, h.tv.wakes)
+        // Turned off by somebody else, or some time ago: it may be waking, and ten seconds are waited as before.
+        val other = home { standbyAfterOff = SimTv.FOREVER; heedsWake = false }.open(); other.tv.turnOffByHand(); other.run(6000).power().run(9000); assertEquals(0, other.powerKeys)
+        val later = home { standbyAfterOff = SimTv.FOREVER; heedsWake = false }.open().power().run(25_000).power().run(9000); assertEquals(1, later.powerKeys)
+        // It falls silent meanwhile: packets, as always.
+        val silent = home { standbyAfterOff = 2500; remoteInStandby = false }.open().power().run(1500).power().run(15_000); assertEquals(State.ON, silent.tv.state); assertTrue(silent.tv.wakes > 0)
     }
 
     @Test fun `waiting presses go out in order`() {
@@ -161,7 +284,7 @@ class EngineTest {
         val h = home { standbyAfterOff = 4000 }.open().power().run(1500)
         assertFalse(h.view.powerResting)
         h.power().run(20_000)
-        assertEquals(State.ON, h.tv.state); assertEquals(1, h.powerKeys)
+        assertEquals(State.ON, h.tv.state); assertEquals("one off, one on", 2, h.powerKeys)
     }
 
     @Test fun `the line said off, the TV came on, and the finger was already on its way`() {

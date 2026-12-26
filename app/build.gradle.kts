@@ -7,8 +7,8 @@ android {
         applicationId = "app.tvremote.simple"
         minSdk = 29
         targetSdk = 35          // 36 would let large screens ignore the upright layout
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "app.tvremote.Runner"
     }
     buildFeatures { buildConfig = true }
