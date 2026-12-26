@@ -66,8 +66,8 @@ jobs:
           - { android: "10", api: "29", size: 1600x2560, density: 360 }
           - { android: "16", api: "36", size: 1200x1920, density: 240 }
           - { android: "16", api: "36", size: 2560x1600, density: 280 }
-          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: "-feature -GLDirectMem" }
-          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504 }
+          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: "-feature -GLDMA,-GLDMA2" }
+          - { android: "17.2", api: "37.2", size: 1260x2800, density: 504, more: "-feature -HasSharedSlotsHostMemoryAllocator" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

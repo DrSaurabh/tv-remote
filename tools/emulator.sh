@@ -15,6 +15,10 @@ large() { [ "$(adb shell settings get system font_scale | tr -d '\r')" = 1.3 ] |
 again large
 # Android 16 explains the empty space beside an upright app once, over the whole screen. Older ones do not know this word.
 adb shell wm set-letterbox-style --isEducationEnabled false || true
+# The test needs a Wi-Fi to lose. A device that has had to start its system again may have forgotten it.
+online() { adb shell ip -4 addr show wlan0 | grep -q "inet "; }
+online || { adb shell svc wifi enable; adb shell cmd wifi connect-network AndroidWifi open; } || true
+again online || adb shell cmd wifi status || true
 rm -rf app/build/outputs/androidTest-results
 touch /tmp/emulator-tests-begun           # from here on a failure is ours, not the emulator's
 if ./gradlew --no-daemon :app:connectedDebugAndroidTest; then
