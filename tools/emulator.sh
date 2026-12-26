@@ -22,5 +22,8 @@ if ./gradlew --no-daemon :app:connectedDebugAndroidTest; then
 fi
 echo "What failed:"
 find app/build/outputs/androidTest-results -name "*.xml" -exec cat {} + | head -c 20000 || true
-adb logcat -d -s AndroidRuntime:E | tail -40
+echo "What crashed:"
+adb logcat -b crash -d | tail -120 || true
+adb logcat -d | grep -E "Watchdog|FATAL EXCEPTION IN SYSTEM|system_server.*(died|crash)|lowmemorykiller|Fatal signal" | tail -40 || true
+adb shell df -h /data || true
 exit 1
