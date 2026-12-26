@@ -66,7 +66,7 @@ jobs:
           - { android: "10", api: "29", size: 1600x2560, density: 360 }
           - { android: "16", api: "36", size: 1200x1920, density: 240 }
           - { android: "16", api: "36", size: 2560x1600, density: 280 }
-          - { android: "17", api: "37.0", size: 1260x2800, density: 504 }
+          - { android: "17", api: "37.0", size: 1260x2800, density: 504, more: "-feature -GLDirectMem" }
           - { android: "17.2", api: "37.2", size: 1260x2800, density: 504 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,9 +98,7 @@ jobs:
           ram-size: 4096M
           disk-size: 8192M            # on the default the app does not fit beside Android 17
           disable-animations: true
-          # The first line's worth is the action's own. The last word: Android 17's display service stops
-          # with "hasReadColorBufferDma" when it is offered this, and takes the whole system down with it.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -ReadColorBufferDma
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ matrix.more }}
           script: bash tools/emulator.sh
       # The newest Android sometimes restarts itself before the tests have begun. Only then is it started again, twice at most.
       - name: A failed test is a failure
