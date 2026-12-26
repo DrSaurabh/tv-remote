@@ -3,10 +3,6 @@
 set -euo pipefail
 # A new Android may still be busy with itself, or restart parts of itself, when it is spoken to.
 again() { for _ in $(seq 40); do "$@" && return; sleep 3; done; return 1; }
-# Android 17's display service stops on the emulator when the system looks at the colours behind the
-# gesture bar or the lock screen's clock, and takes the whole system down with it. So there is neither.
-adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
-adb shell locksettings set-disabled true || true
 again adb shell wm size "$SIZE"
 again adb shell wm density "$DENSITY"
 sleep 10
